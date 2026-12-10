@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>preflight</ToolCommandName>
+    <PackageId>Preflight.Cli</PackageId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Core/Preflight.Core.Composition/Preflight.Core.Composition.csproj" />
+    <ProjectReference Include="../../Core/Preflight.Core.Manager.Pipeline.Interface/Preflight.Core.Manager.Pipeline.Interface.csproj" />
+    <PackageReference Include="Spectre.Console" />
+    <PackageReference Include="System.CommandLine" />
+    <Content Include="Guide/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

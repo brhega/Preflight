@@ -1,0 +1,26 @@
+2026-12-10T04:14:37.9921137+00:00 PipelineStarted  
+2026-12-10T04:14:37.9929248+00:00 StepStarted setup 
+2026-12-10T04:14:41.7346712+00:00 StepOutput setup npm warn EBADENGINE Unsupported engine {
+2026-12-10T04:15:26.9212778+00:00 StepCompleted setup 
+2026-12-10T04:15:35.1062780+00:00 StepStarted build 
+2026-12-10T04:15:36.7659151+00:00 StepOutput build > marked@18.4.1 build
+2026-12-10T04:15:44.3013680+00:00 StepCompleted build 
+2026-12-10T04:15:53.3212758+00:00 StepStarted tests 
+2026-12-10T04:15:55.1130105+00:00 StepOutput tests > marked@18.4.1 test
+2026-12-10T04:16:41.0192296+00:00 StepCompleted tests 
+2026-12-10T04:16:48.5930613+00:00 StepStarted consumer-types 
+2026-12-10T04:16:50.1941743+00:00 StepOutput consumer-types > marked@18.4.1 test:types
+2026-12-10T04:16:57.0471581+00:00 StepCompleted consumer-types 
+2026-12-10T04:17:05.5823801+00:00 StepStarted correctness 
+2026-12-10T04:17:07.6768719+00:00 StepOutput correctness Reading additional input from stdin...
+2026-12-10T04:18:08.5169896+00:00 StepCompleted correctness 
+2026-12-10T04:18:17.0592302+00:00 StepStarted architecture 
+2026-12-10T04:18:19.5794137+00:00 StepOutput architecture Reading additional input from stdin...
+2026-12-10T04:19:01.5397497+00:00 StepCompleted architecture 
+2026-12-10T04:19:09.5685384+00:00 StepStarted simplification 
+2026-12-10T04:19:12.3915434+00:00 StepOutput simplification Reading additional input from stdin...
+2026-12-10T04:20:16.7207999+00:00 StepCompleted simplification 
+2026-12-10T04:20:24.8448620+00:00 StepStarted test-quality 
+2026-12-10T04:20:32.1468615+00:00 StepOutput test-quality Reading additional input from stdin...
+2026-12-10T04:21:33.8069131+00:00 StepCompleted test-quality 
+2026-12-10T04:21:49.5500435+00:00 PipelineCompleted

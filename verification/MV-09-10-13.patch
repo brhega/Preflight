@@ -1,0 +1,35 @@
+diff --git a/src/Parser.ts b/src/Parser.ts
+index 65251ed0..5b8758b8 100644
+--- a/src/Parser.ts
++++ b/src/Parser.ts
+@@ -90,7 +90,7 @@ export class _Parser<ParserOutput = string, RendererOutput = string> {
+           break;
+         }
+         case 'checkbox': {
+-          out += this.renderer.checkbox(token);
++          out += token.checked ? '<input checked="" disabled="" type="checkbox"> ' : '<input disabled="" type="checkbox"> ';
+           break;
+         }
+         case 'html': {
+@@ -165,7 +165,7 @@ export class _Parser<ParserOutput = string, RendererOutput = string> {
+           break;
+         }
+         case 'checkbox': {
+-          out += renderer.checkbox(token);
++          out += token.checked ? '<input checked="" disabled="" type="checkbox"> ' : '<input disabled="" type="checkbox"> ';
+           break;
+         }
+         case 'strong': {
+diff --git a/src/Renderer.ts b/src/Renderer.ts
+index 76b058c5..55d957ca 100644
+--- a/src/Renderer.ts
++++ b/src/Renderer.ts
+@@ -109,7 +109,7 @@ export class _Renderer<ParserOutput = string, RendererOutput = string> {
+ 
+   list(token: Tokens.List): RendererOutput {
+     const ordered = token.ordered;
+-    const start = token.start;
++    const start = token.start || 1;
+ 
+     let body = '';
+     for (let j = 0; j < token.items.length; j++) {

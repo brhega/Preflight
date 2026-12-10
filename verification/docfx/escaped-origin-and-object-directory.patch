@@ -1,0 +1,48 @@
+diff --git a/src/Docfx.Common/Git/GitUtility.cs b/src/Docfx.Common/Git/GitUtility.cs
+index dffc52a..671304b 100644
+--- a/src/Docfx.Common/Git/GitUtility.cs
++++ b/src/Docfx.Common/Git/GitUtility.cs
+@@ -260,7 +260,7 @@ public static partial class GitUtility
+                 if (line.StartsWith('['))
+                 {
+                     var section = RemoteRegex().Match(line);
+-                    key = section.Groups[1].Value;
++                    key = SubsectionEscapeRegex().Replace(section.Groups[1].Value, "$1");
+                     line = line[section.Length..].TrimStart();
+                 }
+                 if (key.Length > 0)
+@@ -276,6 +276,9 @@ public static partial class GitUtility
+     [GeneratedRegex("""^\[remote\s+"((?:\\.|[^"\\])+)"\s*\]""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+     private static partial Regex RemoteRegex();
+ 
++    [GeneratedRegex("""\\(.)""")]
++    private static partial Regex SubsectionEscapeRegex();
++
+     private static bool ContinuesOnNextLine(string line)
+     {
+         if (!line.EndsWith('\\'))
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index ece2a31..2a8cd6c 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -108,6 +108,8 @@ public class GitUtilityTest : TestBase
+     [InlineData("""[remote "origin"]""", "# comment\\\nurl = https://github.com/example/right", "right")]
+     [InlineData("""[remote "origin"]""", "pushurl = alternate\\\\\nurl = https://github.com/example/right", "right")]
+     [InlineData("""[remote "origin"]""", "url = \"\"\n[remote \"upstream\"]\nurl = https://github.com/example/fallback", "fallback")]
++    [InlineData("[remote \"upstream\"]\nurl=https://github.com/example/fork\n[remote \"origi\\n\"]", "url = https://github.com/example/docs", "docs")]
++    [InlineData("[remote \"upstream\"]\nurl=https://github.com/example/fork\n[remote \"origi\\\\n\"]", "url = https://github.com/example/docs", "fork")]
+     public void ReadsSharedRemoteWithoutLocalObjectStore(string section, string setting, string expected)
+     {
+         var root = GetRandomFolder();
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index a4b2b11..c24fa3d 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -126,6 +126,7 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         $build.Environment['GIT_CONFIG_GLOBAL'] = $globalConfig
+         if ($case.CommonDirectory) { $build.Environment['GIT_COMMON_DIR'] = $case.CommonDirectory }
+         $build.Environment['GIT_CONFIG'] = $sharedConfig
++        $build.Environment['GIT_OBJECT_DIRECTORY'] = 'missing-objects'
+         foreach ($arg in @('build', $configPath, '--warningsAsErrors')) { $build.ArgumentList.Add($arg) }
+         foreach ($name in @('DOCFX_SOURCE_BRANCH_NAME', 'DOCFX_SOURCE_REPOSITORY_URL', 'GITHUB_REF_NAME',
+             'APPVEYOR_REPO_BRANCH', 'Git_Branch', 'CI_BUILD_REF_NAME', 'GIT_LOCAL_BRANCH', 'GIT_BRANCH', 'BUILD_SOURCEBRANCHNAME')) {

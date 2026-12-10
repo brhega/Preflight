@@ -1,0 +1,120 @@
+Your environment has been set up for using Node.js 24.11.0 (x64) and npm.
+Select checks
+
+> [ ] Install locked dependencies · Matched src/Tokenizer.ts 
+  [X] Build distribution · MatchedMarked developer selection  C:\Users\brock.hegarty\source\repos\Preflight-Marked
+HEAD 495298821bfff239173c8267ee50273913b5043c  Base HEAD~1  Merge base c85d5823ef12185a10ff97ec340c94f915565782
+  src/Tokenizer.ts
+  test/specs/new/list_item_lazy_line_after_lazy_line.html
+  test/specs/new/list_item_lazy_line_after_lazy_line.md
+[x] Install locked dependencies (setup) · Required by lint
+[x] Build distribution (build) · Matched src/Tokenizer.ts
+[ ] Run full Marked suite (tests) · Skipped by user
+[x] Lint renderer changes (lint) · Selected by user
+Run 3 of 4 checks? [y/n] (y): y
+0/3 completed · 0 passed · 0 findings · 00:00:00 elapsed
+████████████████████████████████████████████████████████████████████████████████
+╭─────────────────────────────┬───────────┬──────┬─────────────────╮
+│ Check                       │ Status    │ Time │ Detail          │
+├─────────────────────────────┼───────────┼──────┼─────────────────┤
+│ Install locked dependencies │ · Waiting │ –    │                 │
+│ Build distribution          │ · Waiting │ –    │                 │
+│ Run full Marked suite       │ – Skipped │ –    │ Skipped by user │
+│ Lint renderer changes       │ · Waiting │ –    │                 │
+╰─────────────────────────────┴───────────┴──────┴─────────────────╯
+                                                                                0/3 completed · 0 passed · 0 findings · 00:00:00 elapsed
+████████████████████████████████████████████████████████████████████████████████
+╭─────────────────────────────┬───────────┬──────┬─────────────────╮            
+│ Check                       │ Status    │ Time │ Detail          │
+├─────────────────────────────┼───────────┼──────┼─────────────────┤
+│ Install locked dependencies │ · Waiting │ –    │                 │
+│ Build distribution          │ · Waiting │ –    │                 │
+│ Run full Marked suite       │ – Skipped │ –    │ Skipped by user │
+│ Lint renderer changes       │ · Waiting │ –    │                 │
+╰─────────────────────────────┴───────────┴──────┴─────────────────╯
+                                                                                0/3 completed · 0 passed · 0 findings · 00:00:00 elapsed
+████████████████████████████████████████████████████████████████████████████████
+╭─────────────────────────────┬───────────┬──────┬─────────────────╮            
+│ Check                       │ Status    │ Time │ Detail          │
+├─────────────────────────────┼───────────┼──────┼─────────────────┤
+│ Install locked dependencies │ · Waiting │ –    │                 │
+│ Build distribution          │ · Waiting │ –    │                 │
+│ Run full Marked suite       │ – Skipped │ –    │ Skipped by user │
+│ Lint renderer changes       │ · Waiting │ –    │                 │
+╰─────────────────────────────┴───────────┴──────┴─────────────────╯
+                                                                                Warning: truncated output (original token count: 183313)
+Total output lines: 5697
+
+0/3 completed · 0 passed · 0 findings · 00:00:00 elapsed
+████████████████████████████████████████████████████████████████████████████████
+╭─────────────────────────────┬───────────┬──────┬─────────────────╮            
+│ Check                       │ Status    │ Time │ Detail          │
+├─────────────────────────────┼───────────┼──────┼─────────────────┤
+│ Install locked dependencies │ · Waiting │ –    │                 │
+│ Build distribution          │ · Waiting │ –    │                 │
+│ Run full Marked suite       │ – Skipped │ –    │ Skipped by user │
+│ Lint renderer changes       │ · Waiting │ –    │                 │
+╰─────────────────────────────┴───────────┴──────┴─────────────────╯
+                                                               …182563 tokens truncated…██████████████████████████████████████████████████████████████████████████
+╭─────────────────────────────┬───────────┬───────┬─────────────────╮
+│ Check                       │ Status    │ Time  │ Detail          │
+├─────────────────────────────┼───────────┼───────┼─────────────────┤
+│ Install locked dependencies │ ✓ Passed  │ 41.4s │                 │
+│ Build distribution          │ ✓ Passed  │ 10.1s │                 │
+│ Run full Marked suite       │ – Skipped │ –     │ Skipped by user │
+│ Lint renderer changes       │ ▶ Running │ 5.5s  │                 │
+╰─────────────────────────────┴───────────┴───────┴─────────────────╯
+> marked@18.4.1 test:lint> eslint
+
+
+
+
+                                                                                Warning: truncated output (original token count: 27759)
+Total output lines: 938
+
+2/3 completed · 2 passed · 0 findings · 00:01:05 elapsed
+████████████████████████████████████████████████████████████████████████████████
+╭─────────────────────────────┬───────────┬───────┬─────────────────╮
+│ Check                       │ Status    │ Time  │ Detail          │
+├─────────────────────────────┼───────────┼───────┼─────────────────┤
+│ Install locked dependencies │ ✓ Passed  │ 41.4s │                 │
+│ Build distribution          │ ✓ Passed  │ 10.1s │                 │
+│ Run full Marked suite       │ – Skipped │ –     │ Skipped by user │
+│ Lint renderer changes       │ ▶ Running │ 5.6s  │                 │
+╰─────────────────────────────┴───────────┴───────┴─────────────────╯
+> marked@18.4.1 test:lint> eslint
+
+
+
+
+                                                                                [9;1…26959 tokens truncated…    │ ✓ Passed  │ 10.1s │                 │
+│ Run full Marked suite       │ – Skipped │ –     │ Skipped by user │
+│ Lint renderer changes       │ ✓ Passed  │ 6.3s  │                 │
+╰─────────────────────────────┴───────────┴───────┴─────────────────╯
+C:\Users\brock.hegarty\source\repos\Preflight-Marked\src\Tokens.ts  1:1  warning
+Unused eslint-disable directive (no problems were reported from
+'no-use-before-define')✖ 1 problem (0 errors, 1 warning)  0 errors and 1 warning
+potentially fixable with the `--fix` option.
+
+                                                                                
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                Passed
+Run: e8305fc5-ea60-4509-a744-a0d047eeef9a
+Folder: C:\Users\brock.hegarty\AppData\Local\Preflight\Runs\E13C98F5BFC5DFDF8DD3BE74\e8305fc5-ea60-4509-a744-a0d047eeef9a
+JSON: C:\Users\brock.hegarty\AppData\Local\Preflight\Runs\E13C98F5BFC5DFDF8DD3BE74\e8305fc5-ea60-4509-a744-a0d047eeef9a\result.json
+Report: C:\Users\brock.hegarty\AppData\Local\Preflight\Runs\E13C98F5BFC5DFDF8DD3BE74\e8305fc5-ea60-4509-a744-a0d047eeef9a\report.html
+History: preflight results --list
+Reopen: preflight results --run e8305fc5-ea60-4509-a744-a0d047eeef9a --open

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Core/Preflight.Core.Manager.Pipeline.Service/Preflight.Core.Manager.Pipeline.Service.csproj" />
+    <ProjectReference Include="../../Core/Preflight.Core.Engine.Execution.Service/Preflight.Core.Engine.Execution.Service.csproj" />
+    <PackageReference Include="MSTest" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+</Project>

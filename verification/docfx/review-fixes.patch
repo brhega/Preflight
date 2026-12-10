@@ -1,0 +1,109 @@
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index 7e30224..961e089 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -70,8 +70,31 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         }
+     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath -Encoding utf8
+ 
+-    Invoke-Checked $Executable @('build', $configPath, '--warningsAsErrors')
++    # Build from a linked checkout so the edit link needs both the shared config and the worktree HEAD.
++    $gitDir = Join-Path $Directory '.git-data/worktrees/site'
++    New-Item -ItemType Directory -Path $gitDir -Force | Out-Null
++    Set-Content -LiteralPath (Join-Path $Directory '.git') -Value 'gitdir: .git-data/worktrees/site'
++    Set-Content -LiteralPath (Join-Path $Directory '.git-data/config') -Value '[remote "origin"]', 'url = https://github.com/example/site'
++    Set-Content -LiteralPath (Join-Path $gitDir 'commondir') -Value '../..'
++    Set-Content -LiteralPath (Join-Path $gitDir 'HEAD') -Value 'ref: refs/heads/package-test'
++
++    $build = [Diagnostics.ProcessStartInfo]::new($Executable)
++    $build.UseShellExecute = $false
++    foreach ($arg in @('build', $configPath, '--warningsAsErrors')) { $build.ArgumentList.Add($arg) }
++    foreach ($name in @('DOCFX_SOURCE_BRANCH_NAME', 'DOCFX_SOURCE_REPOSITORY_URL', 'GITHUB_REF_NAME',
++        'APPVEYOR_REPO_BRANCH', 'Git_Branch', 'CI_BUILD_REF_NAME', 'GIT_LOCAL_BRANCH', 'GIT_BRANCH', 'BUILD_SOURCEBRANCHNAME')) {
++        [void] $build.Environment.Remove($name)
++    }
++    $process = [Diagnostics.Process]::Start($build)
++    try {
++        $process.WaitForExit()
++        Assert-Condition ($process.ExitCode -eq 0) "Building the linked site failed with exit code $($process.ExitCode)."
++    }
++    finally {
++        $process.Dispose()
++    }
+     $html = Get-Content -LiteralPath (Join-Path $Directory '_site/index.html') -Raw
++    Assert-Condition ($html.Contains('https://github.com/example/site/blob/package-test/index.md')) 'The edit link lost the worktree repository, branch or source path.'
+     Assert-Condition ($html.Contains('<strong>Shared assets work.</strong>')) 'The generated HTML lost its Markdown content.'
+     Assert-Condition (Test-Path -LiteralPath (Join-Path $Directory '_site/public/docfx.min.js')) 'The generated site lost its JavaScript assets.'
+     Invoke-Checked $Executable @('pdf', $configPath, '--warningsAsErrors')
+diff --git a/test/docfx.Tests/BrowserTestServer.cs b/test/docfx.Tests/BrowserTestServer.cs
+index 5fc3906..6f69f80 100644
+--- a/test/docfx.Tests/BrowserTestServer.cs
++++ b/test/docfx.Tests/BrowserTestServer.cs
+@@ -104,6 +104,11 @@ internal static class BrowserTestServer
+             {
+                 context.Response.AddHeader("Access-Control-Allow-Origin", "*");
+             }
++            if (Path.GetFileName(file) == "index.json")
++            {
++                context.Response.Headers["ETag"] = $"\"{absolutePath}:{File.GetLastWriteTimeUtc(file).Ticks}\"";
++                context.Response.Headers["Cache-Control"] = "no-store";
++            }
+             context.Response.ContentType = Path.GetExtension(file) switch
+             {
+                 ".html" => "text/html",
+diff --git a/test/docfx.Tests/RtlLanguageTest.cs b/test/docfx.Tests/RtlLanguageTest.cs
+index 5b3ebea..a14c698 100644
+--- a/test/docfx.Tests/RtlLanguageTest.cs
++++ b/test/docfx.Tests/RtlLanguageTest.cs
+@@ -3,6 +3,7 @@
+ 
+ #nullable enable
+ 
++using System.Text.Json.Nodes;
+ using Docfx.Tests.Common;
+ 
+ using Microsoft.Playwright;
+@@ -384,20 +385,6 @@ public class RtlLanguageTest : TestBase
+                 var console = new List<string>();
+                 page.Console += (_, message) => console.Add(message.Text);
+ 
+-                // Serve an ETag so repeated navigation exercises the persisted search index.
+-                await page.RouteAsync("**/index.json", async route =>
+-                {
+-                    var response = await route.FetchAsync();
+-                    await route.FulfillAsync(new()
+-                    {
+-                        Response = response,
+-                        Headers = new Dictionary<string, string>(response.Headers)
+-                        {
+-                            ["ETag"] = $"\"{new Uri(route.Request.Url).AbsolutePath}\"",
+-                        },
+-                    });
+-                });
+-
+                 // Without lunr languages, lunr's trimmer used to trim Persian words to nothing
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "شروع"));
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "نصب"));
+@@ -422,6 +409,22 @@ public class RtlLanguageTest : TestBase
+                 Assert.Equal(new[] { "ספרים" }, await SearchAsync(page, baseUrl, "/all/", "ספרים"));
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/all/", "docfx"));
+ 
++                // A fresh worker must reuse the index when the ETag stays the same.
++                var indexPath = Path.Combine(directory, "_site-default", "index.json");
++                var index = JsonNode.Parse(File.ReadAllText(indexPath))!.AsObject();
++                var hit = index["fa.html"]!.AsObject();
++                hit["keywords"] = "cachedword";
++                File.WriteAllText(indexPath, index.ToJsonString());
++                var indexedAt = File.GetLastWriteTimeUtc(indexPath);
++                Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "cachedword"));
++
++                // The second response has a new title and no matching word. Only the persisted index can find it.
++                hit.Remove("keywords");
++                hit["title"] = "Updated title";
++                File.WriteAllText(indexPath, index.ToJsonString());
++                File.SetLastWriteTimeUtc(indexPath, indexedAt);
++                Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/default/", "cachedword"));
++
+                 // Loading the language packs raised no error
+                 Assert.DoesNotContain(console, message => message.Contains("Cannot load the search language"));
+                 Assert.DoesNotContain(console, message => message.Contains("TypeError"));

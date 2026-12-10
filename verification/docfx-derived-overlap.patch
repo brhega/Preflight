@@ -1,0 +1,90 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+index 12c1051..3941f2e 100644
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -18,6 +18,7 @@ public class SetDerivedClassTest
+             [
+                 new() { Name = "N.IConverter`1", Type = MemberType.Interface },
+                 new() { Name = "N.IOther", Type = MemberType.Interface },
++                new() { Name = "N.c", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 new() { Name = "N.E", Type = MemberType.Class, Implements = ["N.IConverter{System.String}"] },
+                 new() { Name = "N.D", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 new() { Name = "N.C", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}", "N.IConverter{System.String}", "N.IOther"] },
+@@ -32,7 +33,7 @@ public class SetDerivedClassTest
+             },
+         };
+         new SetDerivedClass().Run(model, context);
+-        model.Members[0].DerivedClasses.Should().Equal("N.C", "N.D", "N.E");
++        model.Members[0].DerivedClasses.Order(StringComparer.Ordinal).Should().Equal("N.C", "N.D", "N.E", "N.c");
+         model.Members[1].DerivedClasses.Should().Equal("N.C");
+     }
+ 
+@@ -66,6 +67,68 @@ public class SetDerivedClassTest
+         };
+     }
+ 
++    [Fact]
++    public async Task OverlappingRunsKeepDerivedClassesInTheirOwnModels()
++    {
++        using var lookupPaused = new ManualResetEventSlim();
++        using var resumeLookup = new ManualResetEventSlim();
++        var timeout = TimeSpan.FromSeconds(10);
++        var firstContext = new ResolverContext
++        {
++            References = new(new PausingReferenceComparer(lookupPaused, resumeLookup, timeout))
++            {
++                ["N.I"] = new() { Definition = "N.I" },
++            },
++        };
++        var secondContext = new ResolverContext { References = [] };
++        var resolver = new SetDerivedClass();
++        var first = CreateModel("N.C", ["N.I", "N.IPause"]);
++        var second = CreateModel("N.D", ["N.I"]);
++
++        var firstRun = Task.Run(() => resolver.Run(first, firstContext), TestContext.Current.CancellationToken);
++        try
++        {
++            Assert.True(lookupPaused.Wait(timeout, TestContext.Current.CancellationToken), "The first model never reached its second interface lookup.");
++            resolver.Run(second, secondContext);
++        }
++        finally
++        {
++            resumeLookup.Set();
++            await firstRun;
++        }
++
++        first.Members[0].DerivedClasses.Should().Equal("N.C");
++        second.Members[0].DerivedClasses.Should().Equal("N.D");
++
++        static MetadataModel CreateModel(string implementer, List<string> interfaces) => new()
++        {
++            Members =
++            [
++                new() { Name = "N.I", Type = MemberType.Interface },
++                new() { Name = implementer, Type = MemberType.Class, Implements = interfaces },
++            ],
++        };
++    }
++
++    private sealed class PausingReferenceComparer(
++        ManualResetEventSlim lookupPaused,
++        ManualResetEventSlim resumeLookup,
++        TimeSpan timeout) : IEqualityComparer<string>
++    {
++        public bool Equals(string x, string y) => StringComparer.Ordinal.Equals(x, y);
++
++        public int GetHashCode(string value)
++        {
++            if (value == "N.IPause")
++            {
++                lookupPaused.Set();
++                Assert.True(resumeLookup.Wait(timeout, TestContext.Current.CancellationToken), "The second model did not release the first lookup.");
++            }
++
++            return StringComparer.Ordinal.GetHashCode(value);
++        }
++    }
++
+     [Fact]
+     public void DerivedClassesAreSorted()
+     {

@@ -1,0 +1,125 @@
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index baea63a..d4ddd6a 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -61,7 +61,7 @@ public class GitUtilityTest : TestBase
+     [Fact]
+     public void LinkedWorktreeReadsTheSharedRemote()
+     {
+-        var root = Path.GetFullPath(GetRandomFolder());
++        var root = GetRandomFolder();
+         CreateFile(".git/config", ["[remote \"origin\"]", "url = https://github.com/example/project"], root);
+         CreateFile(".git/worktrees/feature/commondir", ["../.."], root);
+         CreateFile(".git/worktrees/feature/HEAD", ["ref: refs/heads/feature"], root);
+diff --git a/test/docfx.Tests/RtlLanguageTest.cs b/test/docfx.Tests/RtlLanguageTest.cs
+index e0bc469..256088c 100644
+--- a/test/docfx.Tests/RtlLanguageTest.cs
++++ b/test/docfx.Tests/RtlLanguageTest.cs
+@@ -3,6 +3,7 @@
+ 
+ #nullable enable
+ 
++using System.Text.Json;
+ using System.Text.Json.Nodes;
+ using Docfx.Tests.Common;
+ 
+@@ -409,38 +410,50 @@ public class RtlLanguageTest : TestBase
+                 Assert.Equal(new[] { "ספרים" }, await SearchAsync(page, baseUrl, "/all/", "ספרים"));
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/all/", "docfx"));
+ 
+-                // A fresh worker must reuse the index when the ETag stays the same.
+-                var indexPath = Path.Combine(directory, "_site-default", "index.json");
+-                var index = JsonNode.Parse(File.ReadAllText(indexPath))!.AsObject();
+-                var hit = index["fa.html"]!.AsObject();
+-                hit["keywords"] = "cachedword";
+-                File.WriteAllText(indexPath, index.ToJsonString());
++                // A fresh worker must restore the Arabic stemmer and the saved index for the same ETag.
++                var indexPath = Path.Combine(directory, "_site-ar", "index.json");
+                 var indexedAt = File.GetLastWriteTimeUtc(indexPath);
+-                Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "cachedword"));
+-
+-                // The second response has a new title and no matching word. Only the persisted index can find it.
+-                hit.Remove("keywords");
++                var index = JsonNode.Parse(File.ReadAllText(indexPath))!;
++                var hit = index["ar.html"]!;
+                 hit["title"] = "Updated title";
+-                File.WriteAllText(indexPath, index.ToJsonString());
+-                File.SetLastWriteTimeUtc(indexPath, indexedAt);
+-                Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/default/", "cachedword"));
++                hit["summary"] = "";
++                hit["keywords"] = "";
++                WriteIndex(indexedAt);
++                Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", "كتاب"));
+                 Assert.DoesNotContain(console, message => message.Contains("Version mismatch when loading serialised index"));
+ 
+-                // The worker must rebuild the same ETag when the saved DocFX cache format has changed.
+-                var lunrVersion = await AgeCachedIndexAsync(page);
+-                Assert.True(Version.TryParse(lunrVersion, out _), "The saved index retains Lunr's serialized version.");
+-                Assert.Empty(await SearchAsync(page, baseUrl, "/default/", "cachedword"));
++                var original = await AgeCachedIndexAsync(page, previousRelease: false);
++                Assert.True(Version.TryParse(original.GetProperty("version").GetString(), out _), "The saved index retains Lunr's serialized version.");
++                Assert.Empty(await SearchAsync(page, baseUrl, "/ar/", "كتاب"));
++
++                // The previous release stored the DocFX version in Lunr's field.
++                var rebuilt = await AgeCachedIndexAsync(page, previousRelease: true);
++                Assert.Equal(original.GetProperty("indexVersion").GetInt32(), rebuilt.GetProperty("indexVersion").GetInt32());
++                hit["keywords"] = "upgradeword";
++                WriteIndex(indexedAt);
++                Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", "upgradeword"));
++
++                // Publishing new content changes the ETag even when the cache format matches.
++                hit["keywords"] = "publishedword";
++                WriteIndex(indexedAt.AddSeconds(2));
++                Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", "publishedword"));
+ 
+                 // Loading the language packs raised no error
+                 Assert.DoesNotContain(console, message => message.Contains("Cannot load the search language"));
+                 Assert.DoesNotContain(console, message => message.Contains("TypeError"));
+-            }, etagPath: "/default/index.json");
++
++                void WriteIndex(DateTime timestamp)
++                {
++                    File.WriteAllText(indexPath, index.ToJsonString());
++                    File.SetLastWriteTimeUtc(indexPath, timestamp);
++                }
++            }, etagPath: "/ar/index.json");
+     }
+ 
+-    private static Task<string> AgeCachedIndexAsync(IPage page)
++    private static Task<JsonElement> AgeCachedIndexAsync(IPage page, bool previousRelease)
+     {
+-        return page.EvaluateAsync<string>("""
+-            async () => {
++        return page.EvaluateAsync<JsonElement>("""
++            async previousRelease => {
+               const open = indexedDB.open('docfx')
+               const db = await new Promise((resolve, reject) => {
+                 open.onsuccess = () => resolve(open.result)
+@@ -454,18 +467,24 @@ public class RtlLanguageTest : TestBase
+                   lookup.onsuccess = () => resolve(lookup.result)
+                   lookup.onerror = () => reject(lookup.error)
+                 }))
+-                index.indexVersion--
++                const versions = { version: index.version, indexVersion: index.indexVersion }
++                if (previousRelease) {
++                  index.version = index.indexVersion
++                  delete index.indexVersion
++                } else {
++                  index.indexVersion--
++                }
+                 store.put(JSON.stringify(index), 'index')
+                 await new Promise((resolve, reject) => {
+                   transaction.oncomplete = resolve
+                   transaction.onabort = () => reject(transaction.error)
+                 })
+-                return index.version
++                return versions
+               } finally {
+                 db.close()
+               }
+             }
+-            """);
++            """, previousRelease);
+     }
+ 
+     private static string Config(string dest, string templates, string globalMetadata)

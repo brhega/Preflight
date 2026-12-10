@@ -1,0 +1,167 @@
+diff --git a/test/docfx.Tests/BrowserTestServer.cs b/test/docfx.Tests/BrowserTestServer.cs
+index 61dc4bc..ec1e2bc 100644
+--- a/test/docfx.Tests/BrowserTestServer.cs
++++ b/test/docfx.Tests/BrowserTestServer.cs
+@@ -14,16 +14,16 @@ namespace Docfx.Tests;
+ /// </summary>
+ internal static class BrowserTestServer
+ {
+-    public static async Task RunInBrowserAsync((string path, string root)[] mounts, Func<IPage, string, Task> verify, string etagPath = null)
++    public static async Task RunInBrowserAsync((string path, string root)[] mounts, Func<IPage, string, Task> verify, params string[] etagPaths)
+     {
+-        using var server = CreateServer(mounts, "127.0.0.1", out var baseUrl, etagPath: etagPath);
++        using var server = CreateServer(mounts, "127.0.0.1", out var baseUrl, etagPaths: etagPaths);
+         using var playwright = await Playwright.CreateAsync();
+         await using var browser = await playwright.Chromium.LaunchAsync();
+         var page = await browser.NewPageAsync();
+         await verify(page, baseUrl);
+     }
+ 
+-    public static HttpListener CreateServer((string path, string root)[] mounts, string host, out string baseUrl, bool cors = true, string etagPath = null)
++    public static HttpListener CreateServer((string path, string root)[] mounts, string host, out string baseUrl, bool cors = true, params string[] etagPaths)
+     {
+         // Reserve an ephemeral port, then release it for HttpListener
+         int port;
+@@ -60,7 +60,7 @@ internal static class BrowserTestServer
+ 
+                 try
+                 {
+-                    HandleRequest(context, mounts, cors, etagPath);
++                    HandleRequest(context, mounts, cors, etagPaths);
+                 }
+                 catch
+                 {
+@@ -79,7 +79,7 @@ internal static class BrowserTestServer
+         return server;
+     }
+ 
+-    private static void HandleRequest(HttpListenerContext context, (string path, string root)[] mounts, bool cors, string etagPath)
++    private static void HandleRequest(HttpListenerContext context, (string path, string root)[] mounts, bool cors, string[] etagPaths)
+     {
+         var absolutePath = context.Request.Url.AbsolutePath;
+         var (path, root) = mounts.First(m => absolutePath.StartsWith(m.path, StringComparison.Ordinal));
+@@ -104,7 +104,7 @@ internal static class BrowserTestServer
+             {
+                 context.Response.AddHeader("Access-Control-Allow-Origin", "*");
+             }
+-            if (absolutePath == etagPath)
++            if (etagPaths.Contains(absolutePath, StringComparer.Ordinal))
+             {
+                 context.Response.Headers["ETag"] = $"\"{absolutePath}:{File.GetLastWriteTimeUtc(file).Ticks}\"";
+                 context.Response.Headers["Cache-Control"] = "no-store";
+diff --git a/test/docfx.Tests/RtlLanguageTest.cs b/test/docfx.Tests/RtlLanguageTest.cs
+index 9b52948..c1c9305 100644
+--- a/test/docfx.Tests/RtlLanguageTest.cs
++++ b/test/docfx.Tests/RtlLanguageTest.cs
+@@ -5,6 +5,7 @@
+ 
+ using System.Text.Json;
+ using System.Text.Json.Nodes;
++using Docfx.Common;
+ using Docfx.Tests.Common;
+ 
+ using Microsoft.Playwright;
+@@ -398,6 +399,9 @@ public class RtlLanguageTest : TestBase
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "شروع "));
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "docfx"));
+ 
++                UpdateSearchHit(Path.Combine(directory, "_site-default", "index.json"), "fa.html");
++                Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/default/", "Console.WriteLine"));
++
+                 // An unsupported language is reported and doesn't disable search
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/fa-lang/", "شروع"));
+                 Assert.Contains(console, message => message.Contains("Search does not support the language \"fa\""));
+@@ -413,44 +417,35 @@ public class RtlLanguageTest : TestBase
+ 
+                 // A fresh worker must restore the Arabic stemmer and the saved index for the same ETag.
+                 var indexPath = Path.Combine(directory, "_site-ar", "index.json");
+-                var indexedAt = File.GetLastWriteTimeUtc(indexPath);
+-                var index = JsonNode.Parse(File.ReadAllText(indexPath))!;
+-                var hit = index["ar.html"]!;
+-                hit["title"] = "Updated title";
+-                hit["summary"] = "";
+-                hit["keywords"] = "";
+-                WriteIndex(indexedAt);
++                var (index, hit, indexedAt) = UpdateSearchHit(indexPath, "ar.html");
+                 Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", "كتاب"));
+                 Assert.DoesNotContain(console, message => message.Contains("Version mismatch when loading serialised index"));
+ 
+                 var original = await InspectCacheAsync(page);
+                 var currentVersion = original.GetProperty("indexVersion").GetInt32();
+-                await AssertRebuildAsync(offset: -1, "olderword");
+-                await AssertRebuildAsync(offset: 1, "rollbackword");
+-                await AssertRebuildAsync(offset: null, "upgradeword");
++                await AssertVersionRebuildAsync(offset: -1, "olderword");
++                await AssertVersionRebuildAsync(offset: 1, "rollbackword");
++                await AssertVersionRebuildAsync(offset: null, "upgradeword");
+ 
+                 // Publishing new content changes the ETag even when the cache format matches.
+-                hit["keywords"] = "publishedword";
+-                var publishedAt = indexedAt.AddSeconds(2);
+-                WriteIndex(publishedAt);
+-                Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", "publishedword"));
+-                await AssertSavedIndexAsync("publishedword", publishedAt);
++                await AssertRebuildAsync("publishedword", indexedAt.AddSeconds(2));
+ 
+                 // Loading the language packs raised no error
+                 Assert.DoesNotContain(console, message => message.Contains("Cannot load the search language"));
+                 Assert.DoesNotContain(console, message => message.Contains("TypeError"));
+ 
+-                async Task AssertRebuildAsync(int? offset, string keyword)
++                async Task AssertVersionRebuildAsync(int? offset, string keyword)
+                 {
+                     await InspectCacheAsync(page, offset);
+-                    hit["keywords"] = keyword;
+-                    WriteIndex(indexedAt);
+-                    Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", keyword));
+-                    await AssertSavedIndexAsync(keyword, indexedAt);
++                    await AssertRebuildAsync(keyword, indexedAt);
+                 }
+ 
+-                async Task AssertSavedIndexAsync(string keyword, DateTime timestamp)
++                async Task AssertRebuildAsync(string keyword, DateTime timestamp)
+                 {
++                    hit["keywords"] = keyword;
++                    WriteIndex(indexPath, index, timestamp);
++                    Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", keyword));
++
+                     var saved = await InspectCacheAsync(page);
+                     var etag = await page.EvaluateAsync<string>("async () => (await fetch('index.json')).headers.get('etag')");
+                     Assert.Equal(etag, saved.GetProperty("etag").GetString());
+@@ -458,16 +453,29 @@ public class RtlLanguageTest : TestBase
+                     Assert.True(Version.TryParse(saved.GetProperty("version").GetString(), out _), "The saved index retains Lunr's serialized version.");
+ 
+                     hit["keywords"] = "";
+-                    WriteIndex(timestamp);
++                    WriteIndex(indexPath, index, timestamp);
+                     Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", keyword));
+                 }
+ 
+-                void WriteIndex(DateTime timestamp)
+-                {
+-                    File.WriteAllText(indexPath, index.ToJsonString());
+-                    File.SetLastWriteTimeUtc(indexPath, timestamp);
+-                }
+-            }, etagPath: "/ar/index.json");
++            }, "/ar/index.json", "/default/index.json");
++    }
++
++    private static (JsonNode Index, JsonNode Hit, DateTime Timestamp) UpdateSearchHit(string path, string document)
++    {
++        var timestamp = File.GetLastWriteTimeUtc(path);
++        var index = JsonUtility.Deserialize<JsonNode>(path)!;
++        var hit = index[document]!;
++        hit["title"] = "Updated title";
++        hit["summary"] = "";
++        hit["keywords"] = "";
++        WriteIndex(path, index, timestamp);
++        return (index, hit, timestamp);
++    }
++
++    private static void WriteIndex(string path, JsonNode index, DateTime timestamp)
++    {
++        JsonUtility.Serialize(path, index);
++        File.SetLastWriteTimeUtc(path, timestamp);
+     }
+ 
+     private static Task<JsonElement> InspectCacheAsync(IPage page, int? offset = 0)

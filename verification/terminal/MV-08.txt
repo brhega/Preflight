@@ -1,0 +1,76 @@
+Captured excerpts from Windows PTY; repeated refreshes and terminal control sequences omitted.
+
+Your environment has been set up for using Node.js 24.11.0 (x64) and npm.
+Marked  C:\Users\brock.hegarty\source\repos\Preflight-MV-Changes
+HEAD 495298821bfff239173c8267ee50273913b5043c  Base HEAD  Merge base 495298821bfff239173c8267ee50273913b5043c
+  src/Renderer.ts
+[x] Install locked dependencies (setup) · Matched src/Renderer.ts
+[x] Build distribution (build) · Matched src/Renderer.ts
+[x] Run full Marked suite (tests) · Matched src/Renderer.ts
+[x] correctness review (correctness) · Matched src/Renderer.ts
+[x] architecture review (architecture) · Matched src/Renderer.ts
+[x] simplification review (simplification) · Matched src/Renderer.ts
+[x] Test quality review (test-quality) · Matched src/Renderer.ts
+Select checks
+> [X] Install locked dependencies · Matched src/Renderer.ts
+  [X] Build distribution · Matched src/Renderer.ts
+  Select checks
+  [X] Run full Marked suite · Matched src/Renderer.ts
+  [X] correctness review · Matched src/Renderer.ts
+  [X] architecture review · Matched src/Renderer.ts
+  [X] simplification review · Matched src/Renderer.ts
+  [X] Test quality review · Matched src/Renderer.ts
+(Press <space> to select, <enter> to accept)
+y
+0/7 completed · 0 passed · 0 findings · 00:00:00 elapsed
+│ Check                       │ Status    │ Time │ Detail │
+│ Install locked dependencies │ · Waiting │ –    │        │
+│ Build distribution          │ · Waiting │ –    │        │
+│ Run full Marked suite       │ · Waiting │ –    │        │
+│ correctness review          │ · Waiting │ –    │        │
+│ architecture review         │ · Waiting │ –    │        │
+│ simplification review       │ · Waiting │ –    │        │
+│ Test quality review         │ · Waiting │ –    │        │
+╰─────────────────────────────┴───────────┴──────┴────────╯
+0/7 completed · 0 passed · 0 findings · 00:00:01 elapsed
+                                                                                0/7 completed · 0 passed · 0 findings · 00:00:01 elapsed
+│ Check                       │ Status    │ Time  │ Detail │
+│ Install locked dependencies │ ✓ Passed  │ 37.1s │        │
+│ Build distribution          │ ▶ Running │ 3.9s  │        │
+│ Run full Marked suite       │ · Waiting │ –     │        │
+│ correctness review          │ · Waiting │ –     │        │
+│ architecture review         │ · Waiting │ –     │        │
+│ simplification review       │ · Waiting │ –     │        │
+│ Test quality review         │ · Waiting │ –     │        │
+╰─────────────────────────────┴───────────┴───────┴────────╯
+building version: 18.4.1
+                                                                                1/7 completed · 1 passed · 0 findings · 00:00:48 elapsed
+│ Build distribution          │ ▶ Running │ 4.0s  │        │
+> marked@18.4.1 build:types> tsc && dts-bundle-generator
+--export-referenced-types --project tsconfig.json -o lib/marked.d.ts
+src/marked.ts
+│ Build distribution          │ ▶ Running │ 4.2s  │        │
+1/7 completed · 1 passed · 0 findings · 00:00:49 elapsed
+│ Build distribution          │ ▶ Running │ 4.3s  │        │
+                                                                                1/7 completed · 1 passed · 0 findings · 00:00:49 elapsed
+│ Build distribution          │ ▶ Running │ 4.5s  │        │
+                                                                                2/7 completed · 1 passed · 0 findings · 00:01:00 elapsed
+│ Check                       │ Status    │ Time  │ Detail                     │
+│ Install locked dependencies │ ✓ Passed  │ 37.1s │                            │
+│ Build distribution          │ × Failed  │ 6.0s  │ Command exited with code   │
+│                             │           │       │ 2. See the step logs.      │
+│ Run full Marked suite       │ – Not run │ –     │ Stopped after build        │
+│ correctness review          │ – Not run │ –     │ Stopped after build        │
+│ architecture review         │ – Not run │ –     │ Stopped after build        │
+│ simplification review       │ – Not run │ –     │ Stopped after build        │
+│ Test quality review         │ – Not run │ –     │ Stopped after build        │
+╰─────────────────────────────┴───────────┴───────┴────────────────────────────╯
+src/Renderer.ts(111,27): error TS2551: Property 'isOrdered' does not exist on
+type 'List'. Did you mean 'ordered'?
+                                                                                Failed
+Run: 7d717efa-2256-417f-84bd-7fdab16b42bb
+Folder: C:\Users\brock.hegarty\AppData\Local\Preflight\Runs\E13C98F5BFC5DFDF8DD3BE74\7d717efa-2256-417f-84bd-7fdab16b42bb
+JSON: C:\Users\brock.hegarty\AppData\Local\Preflight\Runs\E13C98F5BFC5DFDF8DD3BE74\7d717efa-2256-417f-84bd-7fdab16b42bb\result.json
+Report: C:\Users\brock.hegarty\AppData\Local\Preflight\Runs\E13C98F5BFC5DFDF8DD3BE74\7d717efa-2256-417f-84bd-7fdab16b42bb\report.html
+History: preflight results --list
+Reopen: preflight results --run 7d717efa-2256-417f-84bd-7fdab16b42bb --open

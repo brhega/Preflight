@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "name": "Marked",
+  "steps": [
+    {
+      "id": "setup",
+      "name": "Install locked dependencies",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "ci"
+      ],
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "build",
+      "name": "Build distribution",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "run",
+        "build"
+      ],
+      "requires": [
+        "setup"
+      ],
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "tests",
+      "name": "Run full Marked suite",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "test"
+      ],
+      "requires": [
+        "build"
+      ],
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "correctness",
+      "name": "correctness review",
+      "type": "agentic",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-CommandWithArgs",
+        "& codex exec --sandbox read-only --ephemeral --output-schema $args[0] -o $args[1] $args[2]; exit $LASTEXITCODE",
+        "{schema}",
+        "{result}",
+        "Read {rules}. Inspect git diff from {mergeBase} to the working tree plus nonignored untracked files. If no base was supplied, review local edits and the HEAD commit. Report findings only."
+      ],
+      "rules": "../correctness.md",
+      "schema": "../review.schema.json",
+      "format": "findings",
+      "resultFile": "correctness.json",
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "simplification",
+      "name": "simplification review",
+      "type": "agentic",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-CommandWithArgs",
+        "& codex exec --sandbox read-only --ephemeral --output-schema $args[0] -o $args[1] $args[2]; exit $LASTEXITCODE",
+        "{schema}",
+        "{result}",
+        "Read {rules}. Inspect git diff from {mergeBase} to the working tree plus nonignored untracked files. If no base was supplied, review local edits and the HEAD commit. Report findings only."
+      ],
+      "rules": "../simplification.md",
+      "schema": "../review.schema.json",
+      "format": "findings",
+      "resultFile": "simplification.json",
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "test-quality",
+      "name": "Test quality review",
+      "type": "agentic",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-CommandWithArgs",
+        "& codex exec --sandbox read-only --ephemeral --output-schema $args[0] -o $args[1] $args[2]; exit $LASTEXITCODE",
+        "{schema}",
+        "{result}",
+        "Read {rules}. Inspect git diff from {mergeBase} to the working tree plus nonignored untracked files. If no base was supplied, review local edits and the HEAD commit. Report findings only."
+      ],
+      "rules": "../tests.md",
+      "schema": "../review.schema.json",
+      "format": "findings",
+      "resultFile": "tests.json",
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "parser",
+      "name": "parser layer review",
+      "type": "agentic",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-CommandWithArgs",
+        "& codex exec --sandbox read-only --ephemeral --output-schema $args[0] -o $args[1] $args[2]; exit $LASTEXITCODE",
+        "{schema}",
+        "{result}",
+        "Read {rules}. Inspect git diff from {mergeBase} to the working tree plus nonignored untracked files. If no base was supplied, review local edits and the HEAD commit. Report findings only."
+      ],
+      "rules": "parser.md",
+      "schema": "../review.schema.json",
+      "format": "findings",
+      "resultFile": "parser.json",
+      "onFailure": "continue",
+      "include": [
+        "src/Parser.ts"
+      ]
+    },
+    {
+      "id": "renderer",
+      "name": "renderer layer review",
+      "type": "agentic",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-CommandWithArgs",
+        "& codex exec --sandbox read-only --ephemeral --output-schema $args[0] -o $args[1] $args[2]; exit $LASTEXITCODE",
+        "{schema}",
+        "{result}",
+        "Read {rules}. Inspect git diff from {mergeBase} to the working tree plus nonignored untracked files. If no base was supplied, review local edits and the HEAD commit. Report findings only."
+      ],
+      "rules": "renderer.md",
+      "schema": "../review.schema.json",
+      "format": "findings",
+      "resultFile": "renderer.json",
+      "onFailure": "continue",
+      "include": [
+        "src/Renderer.ts"
+      ]
+    }
+  ]
+}

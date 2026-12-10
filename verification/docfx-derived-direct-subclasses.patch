@@ -1,0 +1,19 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -170,6 +170,7 @@
+                 new() { Name = "N.b`1", Type = MemberType.Class },
+                 new() { Name = "N.B\u034F`1", Type = MemberType.Class },
+                 new() { Name = "N.Z", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
++                new() { Name = "N.Leaf", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}", "N.Z"] },
+                 new() { Name = "N.a", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.String}"] },
+                 new() { Name = "N.A", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.A\u034F", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+@@ -204,6 +205,7 @@
+         subclasses.Select(name => name == "N.A\u034F" ? "N.A" : name).Should()
+             .Equal("N.a", "N.A", "N.A", "N.É", "N.Z", "N.Å");
+         model.Members[1].DerivedClasses.Should().Equal("N.Other");
+         model.Members[2].DerivedClasses.Should().Equal("N.MarkedBaseChild");
++        model.Members[3].DerivedClasses.Should().Equal("N.Leaf");
+     }
+ }

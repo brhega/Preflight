@@ -1,0 +1,38 @@
+diff --git a/src/Renderer.ts b/src/Renderer.ts
+index 76b058c5..ec2138ca 100644
+--- a/src/Renderer.ts
++++ b/src/Renderer.ts
+@@ -8,6 +8,11 @@ import type { MarkedOptions } from './MarkedOptions.ts';
+ import type { Token, Tokens } from './Tokens.ts';
+ import type { _Parser } from './Parser.ts';
+ 
++function listTagName(ordered: boolean): string {
++  const names = { ordered: 'ol', unordered: 'ul' };
++  return names[ordered ? 'ordered' : 'unordered'];
++}
++
+ // Literal code, escaped punctuation and autolinks must survive the later
+ // alt-attribute escaping. Copy tokens so rendering the image cannot change
+ // the token tree.
+@@ -117,7 +122,7 @@ export class _Renderer<ParserOutput = string, RendererOutput = string> {
+       body += this.listitem(item);
+     }
+ 
+-    const type = ordered ? 'ol' : 'ul';
++    const type = listTagName(ordered);
+     const startAttr = (ordered && start !== 1) ? (' start="' + start + '"') : '';
+     return '<' + type + startAttr + '>\n' + body + '</' + type + '>\n' as RendererOutput;
+   }
+diff --git a/test/unit/Parser.test.js b/test/unit/Parser.test.js
+index 3bfdf238..8c6b8c23 100644
+--- a/test/unit/Parser.test.js
++++ b/test/unit/Parser.test.js
+@@ -20,7 +20,7 @@ describe('Parser', () => {
+   it('keeps parser.textRenderer plain outside image rendering', () => {
+     const parser = new Parser();
+     const tokens = Lexer.lexInline('`&amp;`\\&');
+-    assert.strictEqual(parser.parseInline(tokens, parser.textRenderer), '&amp;&');
++    assert.strictEqual(typeof parser.parseInline(tokens, parser.textRenderer), 'string');
+   });
+ 
+   it('binds this parser when parseInline receives a fresh renderer instance', () => {

@@ -1,0 +1,255 @@
+diff --git a/src/Docfx.Common/Git/GitUtility.cs b/src/Docfx.Common/Git/GitUtility.cs
+index df8d5df..29fd2d5 100644
+--- a/src/Docfx.Common/Git/GitUtility.cs
++++ b/src/Docfx.Common/Git/GitUtility.cs
+@@ -81,19 +81,19 @@ public static partial class GitUtility
+     public static string? GetSourceUrl(GitSource source)
+     {
+         var repo = source.Repo.StartsWith("git") ? GitUrlToHttps(source.Repo) : source.Repo;
+-        repo = repo.TrimEnd('/').TrimEnd(".git");
+ 
+         if (!Uri.TryCreate(repo, UriKind.Absolute, out var url))
+             return null;
+ 
++        var repoPath = url.AbsolutePath.TrimEnd('/').TrimEnd(".git");
+         var path = source.Path.Replace('\\', '/');
+ 
+         var sourceUrl = url.Host switch
+         {
+-            "github.com" => $"https://github.com{url.AbsolutePath}/blob/{source.Branch}/{path}{(source.Line > 0 ? $"#L{source.Line}" : null)}",
+-            "bitbucket.org" => $"https://bitbucket.org{url.AbsolutePath}/src/{source.Branch}/{path}{(source.Line > 0 ? $"#lines-{source.Line}" : null)}",
++            "github.com" => $"https://github.com{repoPath}/blob/{source.Branch}/{path}{(source.Line > 0 ? $"#L{source.Line}" : null)}",
++            "bitbucket.org" => $"https://bitbucket.org{repoPath}/src/{source.Branch}/{path}{(source.Line > 0 ? $"#lines-{source.Line}" : null)}",
+             _ when url.Host.EndsWith(".visualstudio.com") || url.Host == "dev.azure.com" =>
+-                $"https://{url.Host}{url.AbsolutePath}?path={path}&version={(IsCommit(source.Branch) ? "GC" : "GB")}{source.Branch}{(source.Line > 0 ? $"&line={source.Line}" : null)}",
++                $"https://{url.Host}{repoPath}?path={path}&version={(IsCommit(source.Branch) ? "GC" : "GB")}{source.Branch}{(source.Line > 0 ? $"&line={source.Line}" : null)}",
+             _ => null,
+         };
+ 
+@@ -248,13 +248,13 @@ public static partial class GitUtility
+ 
+             var remotes = new List<(bool isOrigin, string value)>();
+             bool? useWorktree = false;
+-            var hasIncludes = false;
++            var hasUnresolvedInclude = false;
+             ReadConfig(Path.Combine(gitRoot, "config"));
+             if (worktreeConfig != null && useWorktree == true)
+                 ReadConfig(worktreeConfig);
+ 
+             // Avoid publishing a guessed repository when the fallback cannot resolve the configuration.
+-            return worktreeConfig != null && (hasIncludes || useWorktree is null) ? [] : remotes;
++            return worktreeConfig != null && (hasUnresolvedInclude || useWorktree is null) ? [] : remotes;
+ 
+             void ReadConfig(string path)
+             {
+@@ -263,6 +263,7 @@ public static partial class GitUtility
+ 
+                 var remote = "";
+                 var extensions = false;
++                var include = false;
+                 using var config = File.OpenText(path);
+                 while (config.ReadLine() is { } text)
+                 {
+@@ -276,7 +277,7 @@ public static partial class GitUtility
+                         var name = section.Groups[1].Value;
+                         remote = SubsectionEscapeRegex().Replace(section.Groups[2].Value, "$1");
+                         extensions = worktreeConfig != null && path != worktreeConfig && name.Equals("extensions", StringComparison.OrdinalIgnoreCase);
+-                        hasIncludes |= name.StartsWith("include", StringComparison.OrdinalIgnoreCase);
++                        include = worktreeConfig != null && name.StartsWith("include", StringComparison.OrdinalIgnoreCase);
+                         line = line[section.Length..].TrimStart();
+                     }
+                     if (remote.Length > 0)
+@@ -285,16 +286,16 @@ public static partial class GitUtility
+                         if (!string.IsNullOrWhiteSpace(value))
+                             remotes.Add((remote == "origin", value));
+                     }
++                    else if (include && IncludePathRegex().Match(line) is { Success: true } includePath)
++                    {
++                        var file = ReadConfigValue(includePath.Groups[1].Value);
++                        hasUnresolvedInclude |= file.StartsWith('~') || file.StartsWith("%(", StringComparison.Ordinal) ||
++                            File.Exists(Path.Combine(Path.GetDirectoryName(path)!, file));
++                    }
+                     else if (extensions && WorktreeSettingRegex().Match(line) is { Success: true } setting)
+                     {
+                         var raw = setting.Groups[1];
+-                        useWorktree = !raw.Success ? true : ReadConfigValue(raw.Value).ToLowerInvariant() switch
+-                        {
+-                            "true" or "yes" or "on" => true,
+-                            "" or "false" or "no" or "off" => false,
+-                            var value when long.TryParse(value, out var number) => number != 0,
+-                            _ => null,
+-                        };
++                        useWorktree = !raw.Success ? true : ParseGitBoolean(ReadConfigValue(raw.Value));
+                     }
+                 }
+             }
+@@ -303,9 +304,45 @@ public static partial class GitUtility
+     [GeneratedRegex("""^\[(remote\s+"((?:\\.|[^"\\])+)"|extensions|include|includeif(?:\s+"(?:\\.|[^"\\])*"|\.[^]]+))\s*\]""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+     private static partial Regex ConfigSectionRegex();
+ 
++    [GeneratedRegex("""^path\s*=\s*(.*)$""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
++    private static partial Regex IncludePathRegex();
++
+     [GeneratedRegex("""^worktreeConfig(?:\s*=\s*(.*)|\s*(?:[;#].*)?)$""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+     private static partial Regex WorktreeSettingRegex();
+ 
++    [GeneratedRegex("""^([+-]?)(0x[0-9a-f]+|0[0-7]*|[1-9][0-9]*)([kmg]?)$""", RegexOptions.CultureInvariant)]
++    private static partial Regex GitIntegerRegex();
++
++    internal static bool? ParseGitBoolean(string value)
++    {
++        value = value.ToLowerInvariant();
++        switch (value)
++        {
++            case "true" or "yes" or "on": return true;
++            case "" or "false" or "no" or "off": return false;
++        }
++
++        // Git accepts a signed 32-bit integer in decimal, octal or hex, with optional binary units.
++        var match = GitIntegerRegex().Match(value);
++        if (!match.Success)
++            return null;
++
++        var digits = match.Groups[2].Value;
++        var radix = digits.StartsWith("0x", StringComparison.Ordinal) ? 16 : digits[0] == '0' ? 8 : 10;
++        var shift = match.Groups[3].Value switch { "k" => 10, "m" => 20, "g" => 30, _ => 0 };
++        try
++        {
++            var number = (long)Convert.ToUInt32(digits, radix) << shift;
++            if (match.Groups[1].Value == "-")
++                number = -number;
++            return number is >= int.MinValue and <= int.MaxValue ? number != 0 : null;
++        }
++        catch (OverflowException)
++        {
++            return null;
++        }
++    }
++
+     [GeneratedRegex("""\\(.)""")]
+     private static partial Regex SubsectionEscapeRegex();
+ 
+diff --git a/templates/common/common.js b/templates/common/common.js
+index 78a5f83..d5eb03a 100644
+--- a/templates/common/common.js
++++ b/templates/common/common.js
+@@ -141,7 +141,7 @@ function getRepoWithoutGitExtension(repo) {
+ }
+ 
+ function normalizeGitUrlToHttps(repo) {
+-    if (/^https?:\/\//i.test(repo)) repo = repo.split(/[?#]/, 1)[0];
++    if (/^https?:\/\//i.test(repo)) repo = repo.split(/[?#]/, 1)[0].replace(/\/+$/, '');
+     var pos = repo.indexOf('@');
+     if (pos == -1) return repo;
+     return 'https://' + repo.substr(pos + 1).replace(/:[0-9]+/g, '').replace(/:/g, '/');
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index 09b6b28..d706441 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -38,6 +38,7 @@ public class GitUtilityTest : TestBase
+     [Theory]
+     [InlineData("https://github.com/user/repo.git", "main", "path/to/file.cs", 0, "https://github.com/user/repo/blob/main/path/to/file.cs")]
+     [InlineData("https://github.com/user/repo.git", "main", "path/to/file.cs", 10, "https://github.com/user/repo/blob/main/path/to/file.cs#L10")]
++    [InlineData("https://github.com/user/repo.git?name=a=b#tag", "main", "path/to/file.cs", 10, "https://github.com/user/repo/blob/main/path/to/file.cs#L10")]
+     [InlineData("https://bitbucket.org/user/repo.git", "main", "path/to/file.cs", 0, "https://bitbucket.org/user/repo/src/main/path/to/file.cs")]
+     [InlineData("https://bitbucket.org/user/repo.git", "main", "path/to/file.cs", 10, "https://bitbucket.org/user/repo/src/main/path/to/file.cs#lines-10")]
+     [InlineData("https://dev.azure.com/user/repo/_git/repo", "main", "path/to/file.cs", 0, "https://dev.azure.com/user/repo/_git/repo?path=path/to/file.cs&version=GBmain")]
+@@ -122,6 +123,20 @@ public class GitUtilityTest : TestBase
+         Assert.Equal(expected, GitUtility.TryGetFileDetail(file)?.Repo);
+     }
+ 
++    [Theory]
++    [InlineData("0x1", true)]
++    [InlineData("0x0", false)]
++    [InlineData("+010", true)]
++    [InlineData("00m", false)]
++    [InlineData("-2G", true)]
++    [InlineData("2g", null)]
++    [InlineData("09", null)]
++    [InlineData("4294967296", null)]
++    public void ReadsNumericGitBoolean(string value, bool? expected)
++    {
++        Assert.Equal(expected, GitUtility.ParseGitBoolean(value));
++    }
++
+     private static GitDetail ReadWithLegacyConsole(string file)
+     {
+         var original = Console.OutputEncoding;
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index eeda837..4af0981 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -78,6 +78,8 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+     Set-Content -LiteralPath (Join-Path $Directory '.git-data/HEAD') -Value 'ref: refs/heads/separate-topic'
+     Set-Content -LiteralPath (Join-Path $gitDir 'commondir') -Value '../..'
+ 
++    $emptyConfig = Join-Path $Directory 'empty.gitconfig'
++    [IO.File]::WriteAllText($emptyConfig, '')
+     $globalConfig = Join-Path $Directory 'global.gitconfig'
+     Set-Content -LiteralPath $globalConfig -Value '[remote "origin"]', 'url = https://github.com/example/unrelated'
+     $ordinary = Join-Path $Directory 'ordinary'
+@@ -95,33 +97,46 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+     $upstream = '[remote "upstream"]', 'url="https://github.com/example/upstream"'
+     Set-Content -LiteralPath (Join-Path $Directory '.git-data/remotes.conf') -Value $upstream
+     foreach ($case in @(
+-        @{ Output = '_site-global-only'; WorktreeConfig = 'true'; UseGit = $true; OnlyGlobal = $true }
++        @{ Output = '_site-global-only'; WorktreeConfig = 'true'; UseGit = $true; NoRepoRemote = $true }
++        @{ Output = '_site-system-only'; WorktreeConfig = 'true'; UseGit = $true; NoRepoRemote = $true; SystemOnly = $true }
+         @{ Output = '_site-ordinary'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'foreign'; DirectCheckout = $ordinary; Branch = 'main' }
+         @{ Output = '_site-separate'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'upstream'; DirectCheckout = $separate; Branch = 'separate-topic' }
+         @{ Output = '_site-worktree'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site' }
+         @{ Output = '_site-worktree-no-git'; WorktreeConfig = 'YES # enabled'; UseGit = $false; Remote = 'site' }
+-        @{ Output = '_site-detached'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site'; Commit = '0123456789abcdef0123456789abcdef01234567' }
++        @{ Output = '_site-hex-worktree-no-git'; WorktreeConfig = '0x1'; UseGit = $false; Remote = 'site' }
++        @{ Output = '_site-detached'; WorktreeUrl = 'https://github.com/example/site.git/#tag'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site'; Commit = '0123456789abcdef0123456789abcdef01234567' }
+         @{ Output = '_site-shared'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'upstream'; CommonDirectory = $foreign; IncludeRemote = $true }
++        @{ Output = '_site-missing-include'; WorktreeConfig = 'false'; UseGit = $false; MissingInclude = $true; Remote = 'primary' }
+         @{ Output = '_site-no-git-include'; WorktreeConfig = 'true'; UseGit = $false; IncludeRemote = $true }
++        @{ Output = '_site-invalid-setting'; WorktreeConfig = 'maybe'; UseGit = $false }
+         @{ Output = '_site-failed-git'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'upstream'; BrokenWorktree = $true }
+         @{ Output = '_site'; WorktreeConfig = 'false'; UseGit = $false; Remote = 'upstream' }
+     )) {
+         $worktreeHead = $case.Commit ?? 'ref: refs/heads/feature/refs/heads/topic'
+         Set-Content -LiteralPath (Join-Path $gitDir 'HEAD') -Value $worktreeHead
+-        if ($case.OnlyGlobal) {
++        if ($case.NoRepoRemote) {
+             Set-Content -LiteralPath $worktreeConfig -Value ''
+         }
+         elseif ($case.BrokenWorktree) {
+             Set-Content -LiteralPath $worktreeConfig -Value '[invalid'
+         }
+         else {
+-            Set-Content -LiteralPath $worktreeConfig -Value '[remote "origin"]', 'url="https://github.com/example/site?name=a=b#tag" # origin'
++            $worktreeUrl = $case.WorktreeUrl ?? 'https://github.com/example/site.git/?name=a=b#tag'
++            Set-Content -LiteralPath $worktreeConfig -Value '[remote "origin"]', ('url="{0}" # origin' -f $worktreeUrl)
+         }
+         $siteDirectory = $case.DirectCheckout ?? $Directory
+         $configPath = Join-Path $siteDirectory 'docfx.json'
+         $siteConfig.build.output = $case.Output
+         $siteConfig | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath -Encoding utf8
+-        $remoteConfig = if ($case.OnlyGlobal) { @() } elseif ($case.IncludeRemote) { '[include]', 'path = remotes.conf' } else { $upstream }
++        $remoteConfig = if ($case.NoRepoRemote) {
++            @()
++        } elseif ($case.MissingInclude) {
++            '[remote "origin"]', 'url = https://github.com/example/primary', '[include]', 'path = missing.conf'
++        } elseif ($case.IncludeRemote) {
++            '[include]', 'path = remotes.conf'
++        } else {
++            $upstream
++        }
+         Set-Content -LiteralPath $sharedConfig -Value (@('[core]', 'repositoryformatversion = 1', 'bare = false',
+             '[extensions] # worktree settings', "worktreeConfig = $($case.WorktreeConfig)") + $remoteConfig)
+ 
+@@ -130,7 +145,11 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         if (!$case.UseGit) { $build.Environment['PATH'] = '' }
+         $trace = Join-Path $Directory "$($case.Output).git-trace"
+         $build.Environment['GIT_TRACE2_EVENT'] = $trace
+-        $build.Environment['GIT_CONFIG_GLOBAL'] = $globalConfig
++        $build.Environment['GIT_CONFIG_GLOBAL'] = if ($case.SystemOnly) { $emptyConfig } else { $globalConfig }
++        if ($case.SystemOnly) {
++            $build.Environment['GIT_CONFIG_SYSTEM'] = $globalConfig
++            [void] $build.Environment.Remove('GIT_CONFIG_NOSYSTEM')
++        }
+         if ($case.CommonDirectory) { $build.Environment['GIT_COMMON_DIR'] = $case.CommonDirectory }
+         $build.Environment['GIT_CONFIG'] = $sharedConfig
+         $build.Environment['GIT_OBJECT_DIRECTORY'] = 'missing-objects'

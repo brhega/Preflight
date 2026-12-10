@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Preflight.Core.Engine.Execution.Interface/Preflight.Core.Engine.Execution.Interface.csproj" />
+  </ItemGroup>
+</Project>

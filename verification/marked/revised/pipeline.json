@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "name": "Marked",
+  "steps": [
+    {
+      "id": "setup",
+      "name": "Install locked dependencies",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "ci"
+      ],
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "build",
+      "name": "Build distribution",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "run",
+        "build"
+      ],
+      "requires": [
+        "setup"
+      ],
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "tests",
+      "name": "Run full Marked suite",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "test"
+      ],
+      "requires": [
+        "build"
+      ],
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "consumer-types",
+      "name": "Validate public TypeScript package entry points",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "run",
+        "test:types"
+      ],
+      "include": [
+        "src/**",
+        "test/**",
+        "tsconfig*.json",
+        "package*.json"
+      ],
+      "requires": [
+        "build"
+      ],
+      "onFailure": "continue"
+    },
+    {
+      "id": "correctness",
+      "name": "correctness review",
+      "type": "agentic",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-CommandWithArgs",
+        "& codex exec --sandbox read-only --ephemeral --output-schema $args[0] -o $args[1] $args[2]; exit $LASTEXITCODE",
+        "{schema}",
+        "{result}",
+        "Read {rules}. Inspect git diff from {mergeBase} to the working tree plus nonignored untracked files. If no base was supplied, review local edits and the HEAD commit. Report findings only."
+      ],
+      "rules": "../correctness.md",
+      "schema": "../review.schema.json",
+      "format": "findings",
+      "resultFile": "correctness.json",
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "architecture",
+      "name": "architecture review",
+      "type": "agentic",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-CommandWithArgs",
+        "& codex exec --sandbox read-only --ephemeral --output-schema $args[0] -o $args[1] $args[2]; exit $LASTEXITCODE",
+        "{schema}",
+        "{result}",
+        "Read {rules}. Inspect git diff from {mergeBase} to the working tree plus nonignored untracked files. If no base was supplied, review local edits and the HEAD commit. Report findings only."
+      ],
+      "rules": "../architecture.md",
+      "schema": "../review.schema.json",
+      "format": "findings",
+      "resultFile": "architecture.json",
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "simplification",
+      "name": "simplification review",
+      "type": "agentic",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-CommandWithArgs",
+        "& codex exec --sandbox read-only --ephemeral --output-schema $args[0] -o $args[1] $args[2]; exit $LASTEXITCODE",
+        "{schema}",
+        "{result}",
+        "Read {rules}. Inspect git diff from {mergeBase} to the working tree plus nonignored untracked files. If no base was supplied, review local edits and the HEAD commit. Report findings only."
+      ],
+      "rules": "../simplification.md",
+      "schema": "../review.schema.json",
+      "format": "findings",
+      "resultFile": "simplification.json",
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "test-quality",
+      "name": "Test quality review",
+      "type": "agentic",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-CommandWithArgs",
+        "& codex exec --sandbox read-only --ephemeral --output-schema $args[0] -o $args[1] $args[2]; exit $LASTEXITCODE",
+        "{schema}",
+        "{result}",
+        "Read {rules}. Inspect git diff from {mergeBase} to the working tree plus nonignored untracked files. If no base was supplied, review local edits and the HEAD commit. Report findings only. If this run selected tests, read {run}/steps/tests.json and use its actual log and outcome when evaluating the changed assertion."
+      ],
+      "rules": "tests.md",
+      "schema": "../review.schema.json",
+      "format": "findings",
+      "resultFile": "tests.json",
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    }
+  ]
+}

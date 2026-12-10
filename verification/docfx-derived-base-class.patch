@@ -1,0 +1,81 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+index c85ad2f..69e6cf8 100644
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -42,32 +42,32 @@ public class SetDerivedClassTest
+     {
+         var resolver = new SetDerivedClass();
+         var context = new ResolverContext { References = [] };
+-        var first = CreateModel("N.C");
+-        var second = CreateModel("N.D");
+-        var withoutImplementers = new MetadataModel
++        var first = CreateModel("N.C", ["N.I"]);
++        var second = CreateModel("N.D", ["N.I"]);
++        var withoutDerivedTypes = new MetadataModel
+         {
+-            Members = [new() { Name = "N.I", Type = MemberType.Interface }],
++            Members =
++            [
++                new() { Name = "N.I", Type = MemberType.Interface },
++                new() { Name = "N.Base", Type = MemberType.Class },
++            ],
+         };
+ 
+-        var repeated = CreateModel("N.C");
++        var repeated = CreateModel("N.C", ["N.I"]);
+         resolver.Run(first, context);
+         resolver.Run(second, context);
+-        resolver.Run(withoutImplementers, context);
++        resolver.Run(withoutDerivedTypes, context);
+         resolver.Run(repeated, context);
+ 
+         first.Members[0].DerivedClasses.Should().Equal("N.C");
+         second.Members[0].DerivedClasses.Should().Equal("N.D");
+-        withoutImplementers.Members[0].DerivedClasses.Should().BeNull();
++        withoutDerivedTypes.Members[0].DerivedClasses.Should().BeNull();
+         repeated.Members[0].DerivedClasses.Should().Equal("N.C");
+ 
+-        static MetadataModel CreateModel(string implementer) => new()
+-        {
+-            Members =
+-            [
+-                new() { Name = "N.I", Type = MemberType.Interface },
+-                new() { Name = implementer, Type = MemberType.Class, Implements = ["N.I"] },
+-            ],
+-        };
++        first.Members[1].DerivedClasses.Should().Equal("N.C");
++        second.Members[1].DerivedClasses.Should().Equal("N.D");
++        withoutDerivedTypes.Members[1].DerivedClasses.Should().BeNull();
++        repeated.Members[1].DerivedClasses.Should().Equal("N.C");
+     }
+ 
+     [Fact]
+@@ -103,16 +103,20 @@ public class SetDerivedClassTest
+         first.Members[0].DerivedClasses.Should().Equal("N.C");
+         second.Members[0].DerivedClasses.Should().Equal("N.D");
+ 
+-        static MetadataModel CreateModel(string implementer, List<string> interfaces) => new()
+-        {
+-            Members =
+-            [
+-                new() { Name = "N.I", Type = MemberType.Interface },
+-                new() { Name = implementer, Type = MemberType.Class, Implements = interfaces },
+-            ],
+-        };
++        first.Members[1].DerivedClasses.Should().Equal("N.C");
++        second.Members[1].DerivedClasses.Should().Equal("N.D");
+     }
+ 
++    private static MetadataModel CreateModel(string derivedType, List<string> interfaces) => new()
++    {
++        Members =
++        [
++            new() { Name = "N.I", Type = MemberType.Interface },
++            new() { Name = "N.Base", Type = MemberType.Class },
++            new() { Name = derivedType, Type = MemberType.Class, Implements = interfaces, Inheritance = ["System.Object", "N.Base"] },
++        ],
++    };
++
+     private sealed class PausingReferenceComparer(
+         ManualResetEventSlim lookupPaused,
+         ManualResetEventSlim resumeLookup,

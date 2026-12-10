@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Preflight.Core.Manager.Pipeline.Interface/Preflight.Core.Manager.Pipeline.Interface.csproj" />
+  </ItemGroup>
+</Project>

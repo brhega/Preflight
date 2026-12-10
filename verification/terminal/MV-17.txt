@@ -1,0 +1,55 @@
+Color-capable Windows PTY excerpts (screen redraws omitted)
+
+0/7 completed · 0 passed · 0 findings · 00:00:00 elapsed
+│ Install locked dependencies │ · Waiting │ –    │        │
+│ correctness review          │ · Waiting │ –    │        │
+│ Build distribution          │ · Waiting │ –    │        │
+│ Run full Marked suite       │ ▶ Running │ 1.9s  │        │
+│ correctness review          │ · Waiting │ –     │        │
+> marked@18.4.1 test> npm run build:reset && npm run build:docs && npm run
+2/7 completed · 2 passed · 0 findings · 00:01:29 elapsed
+Completed  ███████████████████
+│ Install locked dependencies │ ✓ Passed  │ 47.9s │        │
+│ Build distribution          │ ✓ Passed  │ 12.3s │        │
+│ Run full Marked suite       │ ▶ Running │ 2.2s  │        │
+│ Install locked dependencies │ ✓ Passed  │ 47.9s  │        │
+│ Build distribution          │ ✓ Passed  │ 12.3s  │        │
+│ Run full Marked suite       │ ✓ Passed  │ 51.7s  │        │
+│ correctness review          │ ▶ Running │ 219.8s │        │
+3/7 completed · 3 passed · 0 findings · 00:06:07 elapsed
+Completed  █████████████████████████████
+│ correctness review          │ ▶ Running │ 220.1s │        │
+│ Build distribution          │ ✓ Passed     │ 12.3s  │        │
+│ Run full Marked suite       │ ✓ Passed     │ 51.7s  │        │
+│ correctness review          │ ! 3 findings │ 284.5s │        │
+│ architecture review         │ ▶ Running    │ 71.6s  │        │
+4/7 completed · 3 passed · 3 findings · 00:08:32 elapsed
+Completed  ███████████████████████████████████████
+│ Install locked dependencies │ ✓ Passed     │ 47.9s  │        │
+│ architecture review         │ ▶ Running    │ 71.8s  │        │
+│ architecture review         │ ! 1 findings │ 190.6s │        │
+│ simplification review       │ ▶ Running    │ 119.2s │        │
+5/7 completed · 3 passed · 4 findings · 00:12:41 elapsed
+Completed  █████████████████████████████████████████████████
+│ simplification review       │ ! 2 findings │ 138.3s │        │
+│ Test quality review         │ ▶ Running    │ 109.1s │        │
+6/7 completed · 3 passed · 6 findings · 00:15:03 elapsed
+Completed  ███████████████████████████████████████████████████████████
+│ Test quality review         │ ! 2 findings │ 194.0s │        │
+7/7 completed · 3 passed · 8 findings · 00:16:28 elapsed
+Completed  █████████████████████████████████████████████████████████████████████
+7/7 completed · 3 passed · 8 findings · 00:16:48 elapsed
+Run: 979de7ce-fc0b-4d6d-9df0-a8581231f5e5
+Folder: C:\Users\brock.hegarty\AppData\Local\Preflight\Runs\E13C98F5BFC5DFDF8DD3BE74\979de7ce-fc0b-4d6d-9df0-a8581231f5e5
+JSON: C:\Users\brock.hegarty\AppData\Local\Preflight\Runs\E13C98F5BFC5DFDF8DD3BE74\979de7ce-fc0b-4d6d-9df0-a8581231f5e5\result.json
+Report: C:\Users\brock.hegarty\AppData\Local\Preflight\Runs\E13C98F5BFC5DFDF8DD3BE74\979de7ce-fc0b-4d6d-9df0-a8581231f5e5\report.html
+History: preflight results --list
+Reopen: preflight results --run 979de7ce-fc0b-4d6d-9df0-a8581231f5e5 --open
+
+Captured status colors (ESC denotes the escape character)
+ESC[38;5;8m · Waiting
+ESC[38;5;2m ✓ Passed
+ESC[38;5;12m ▶ Running
+ESC[38;5;11m ! 3 findings
+ESC[38;5;11m ! 1 findings
+ESC[38;5;11m ! 2 findings

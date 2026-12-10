@@ -1,0 +1,49 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -26,6 +26,7 @@
+                 new() { Name = "N.E", Type = MemberType.Class, Implements = ["N.IConverter{System.String}"] },
+                 new() { Name = "N.D", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 new() { Name = "N.C", Type = implementerType, Implements = ["N.IConverter{System.Int32}", "N.iconverter`1", "N.IConverter{System.String}"] },
++                new() { Name = "N.C\u034F", Type = implementerType, Implements = ["N.IConverter{System.Int32}"] },
+             ],
+         };
+         var context = new ResolverContext
+@@ -39,7 +40,10 @@
+         new SetDerivedClass().Run(model, context);
+         string[] expected = ["N.C", "N.D", "N.E", "N.c"];
+         Array.Sort(expected);
+-        model.Members[0].DerivedClasses.Should().Equal(expected);
++        var implementers = model.Members[0].DerivedClasses;
++        // The combining grapheme joiner is ignored by cultural comparison.
++        implementers.Should().ContainSingle(name => name == "N.C\u034F");
++        implementers.Where(name => name != "N.C\u034F").Should().Equal(expected);
+         model.Members[1].DerivedClasses.Should().Equal("N.C");
+     }
+ 
+@@ -156,6 +160,7 @@
+                 new() { Name = "N.Z", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.a", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.String}"] },
+                 new() { Name = "N.A", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
++                new() { Name = "N.Å", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.Other", Type = MemberType.Class, Inheritance = ["System.Object", "N.b{System.Int32}"] },
+             ],
+         };
+@@ -174,7 +179,7 @@
+         var previousCulture = CultureInfo.CurrentCulture;
+         try
+         {
+-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
++            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
+             new SetDerivedClass().Run(model, context);
+         }
+         finally
+@@ -182,7 +187,7 @@
+             CultureInfo.CurrentCulture = previousCulture;
+         }
+ 
+-        model.Members[0].DerivedClasses.Should().Equal("N.a", "N.A", "N.Z");
++        model.Members[0].DerivedClasses.Should().Equal("N.a", "N.A", "N.Z", "N.Å");
+         model.Members[1].DerivedClasses.Should().Equal("N.Other");
+     }
+ }

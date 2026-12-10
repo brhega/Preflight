@@ -1,0 +1,27 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+index 69e6cf8..937e639 100644
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -9,8 +9,11 @@ namespace Docfx.Dotnet.Tests;
+ 
+ public class SetDerivedClassTest
+ {
+-    [Fact]
+-    public void ATypeImplementingAnInterfaceTwiceIsListedOnceAsDerived()
++    [Theory]
++    [InlineData(MemberType.Class)]
++    [InlineData(MemberType.Struct)]
++    [InlineData(MemberType.Interface)]
++    public void ATypeImplementingAnInterfaceTwiceIsListedOnceAsDerived(MemberType implementerType)
+     {
+         var model = new MetadataModel
+         {
+@@ -21,7 +24,7 @@ public class SetDerivedClassTest
+                 new() { Name = "N.c", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 new() { Name = "N.E", Type = MemberType.Class, Implements = ["N.IConverter{System.String}"] },
+                 new() { Name = "N.D", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+-                new() { Name = "N.C", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}", "N.IConverter{System.String}", "N.iconverter`1"] },
++                new() { Name = "N.C", Type = implementerType, Implements = ["N.IConverter{System.Int32}", "N.IConverter{System.String}", "N.iconverter`1"] },
+             ],
+         };
+         var context = new ResolverContext

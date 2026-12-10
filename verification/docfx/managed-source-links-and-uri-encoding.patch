@@ -1,0 +1,229 @@
+diff --git a/src/Docfx.Common/Git/GitUtility.cs b/src/Docfx.Common/Git/GitUtility.cs
+index f47422e..63094fc 100644
+--- a/src/Docfx.Common/Git/GitUtility.cs
++++ b/src/Docfx.Common/Git/GitUtility.cs
+@@ -88,8 +88,8 @@ public static partial class GitUtility
+         var repoPath = url.AbsolutePath.TrimEnd('/');
+         if (url.Host is "github.com" or "bitbucket.org")
+             repoPath = repoPath.TrimEnd(".git");
+-        var branch = EncodePath(source.Branch);
+-        var path = EncodePath(source.Path.Replace('\\', '/'));
++        var branch = UriUtility.EscapePathSegments(source.Branch);
++        var path = UriUtility.EscapePathSegments(source.Path.BackSlashToForwardSlash());
+ 
+         var sourceUrl = url.Host switch
+         {
+@@ -105,11 +105,9 @@ public static partial class GitUtility
+ 
+         return ResolveDocfxSourceRepoUrl(sourceUrl);
+ 
+-        static string EncodePath(string value) => string.Join('/', value.Split('/').Select(Uri.EscapeDataString));
+-
+         static bool IsCommit(string branch)
+         {
+-            return branch.Length == 40 && branch.All(char.IsLetterOrDigit);
++            return branch.Length == 40 && branch.All(Uri.IsHexDigit);
+         }
+ 
+         static string GitUrlToHttps(string url)
+diff --git a/src/Docfx.Common/UriUtility.cs b/src/Docfx.Common/UriUtility.cs
+index 1daf313..fca46de 100644
+--- a/src/Docfx.Common/UriUtility.cs
++++ b/src/Docfx.Common/UriUtility.cs
+@@ -11,6 +11,8 @@ public static class UriUtility
+     private const char FragmentMarker = '#';
+     private static readonly char[] QueryAndFragmentMarkers = [QueryMarker, FragmentMarker];
+ 
++    internal static string EscapePathSegments(string path) => string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
++
+     public static bool HasFragment(string uriString)
+     {
+         ArgumentNullException.ThrowIfNull(uriString);
+diff --git a/src/Docfx.Dotnet/SourceLink/SourceLinkMap.cs b/src/Docfx.Dotnet/SourceLink/SourceLinkMap.cs
+index 4c315a8..8ce001f 100644
+--- a/src/Docfx.Dotnet/SourceLink/SourceLinkMap.cs
++++ b/src/Docfx.Dotnet/SourceLink/SourceLinkMap.cs
+@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
+ using System.Diagnostics;
+ using System.Diagnostics.CodeAnalysis;
+ using System.Text.Json;
++using Docfx.Common;
+ 
+ #nullable enable
+ 
+@@ -195,7 +196,7 @@ internal readonly struct SourceLinkMap
+             {
+                 if (path.StartsWith(file.Path, StringComparison.OrdinalIgnoreCase))
+                 {
+-                    var escapedPath = string.Join('/', path[file.Path.Length..].Split(['/', '\\']).Select(Uri.EscapeDataString));
++                    var escapedPath = UriUtility.EscapePathSegments(path[file.Path.Length..].BackSlashToForwardSlash());
+                     uri = mappedUri.Prefix + escapedPath + mappedUri.Suffix;
+                     return true;
+                 }
+diff --git a/templates/common/common.js b/templates/common/common.js
+index b0a3cf5..a4bfdde 100644
+--- a/templates/common/common.js
++++ b/templates/common/common.js
+@@ -74,7 +74,7 @@ var gitUrlPatternItems = {
+         'generateUrl': function (gitInfo) {
+             var url = normalizeGitUrlToHttps(gitInfo.repo);
+             url = getRepoWithoutGitExtension(url);
+-            url += '/blob' + '/' + gitInfo.branch + '/' + gitInfo.path;
++            url += '/blob' + '/' + encodePath(gitInfo.branch) + '/' + gitInfo.path;
+             if (gitInfo.startLine && gitInfo.startLine > 0) {
+                 url += '/#L' + gitInfo.startLine;
+             }
+@@ -84,7 +84,7 @@ var gitUrlPatternItems = {
+             var url = normalizeGitUrlToHttps(gitInfo.repo);
+             url = getRepoWithoutGitExtension(url);
+             url += '/new';
+-            url += '/' + gitInfo.branch;
++            url += '/' + encodePath(gitInfo.branch);
+             url += '/' + getOverrideFolder(gitInfo.apiSpecFolder);
+             url += '/new?filename=' + getHtmlId(uid) + '.md';
+             url += '&value=' + encodeURIComponent(getOverrideTemplate(uid));
+@@ -102,8 +102,8 @@ var gitUrlPatternItems = {
+         'testRegex': /^(https?:\/\/)?(ssh:\/\/\S+\@)?(\S+@)?(\S+\.)?(dev\.azure|visualstudio)\.com(\/|:).*/i,
+         'generateUrl': function (gitInfo) {
+             var url = normalizeGitUrlToHttps(gitInfo.repo);
+-            var branchPrefix = /[0-9a-fA-F]{40}/.test(gitInfo.branch) ? 'GC' : 'GB';
+-            url += '?path=' + gitInfo.path + '&version=' + branchPrefix + gitInfo.branch;
++            var branchPrefix = /^[0-9a-fA-F]{40}$/.test(gitInfo.branch) ? 'GC' : 'GB';
++            url += '?path=' + gitInfo.path + '&version=' + branchPrefix + encodePath(gitInfo.branch);
+             if (gitInfo.startLine && gitInfo.startLine > 0) {
+                 url += '&line=' + gitInfo.startLine;
+             }
+@@ -121,7 +121,7 @@ var gitUrlPatternItems = {
+         'generateUrl': function (gitInfo) {
+             var url = normalizeGitUrlToHttps(gitInfo.repo);
+             url = getRepoWithoutGitExtension(url);
+-            url += '/src' + '/' + gitInfo.branch + '/' + gitInfo.path;
++            url += '/src' + '/' + encodePath(gitInfo.branch) + '/' + gitInfo.path;
+             if (gitInfo.startLine && gitInfo.startLine > 0) {
+                 url += '#lines-' + gitInfo.startLine;
+             }
+@@ -189,15 +189,10 @@ function getGitInfo(gitContribute, gitRemote) {
+     mergeKey(gitContribute, gitRemote, result, 'repo');
+     mergeKey(gitContribute, gitRemote, result, 'branch');
+     mergeKey(gitContribute, gitRemote, result, 'path');
+-    result.branch = encodePath(result.branch);
+-    result.path = encodePath(result.path);
++    if (result.path) result.path = encodePath(result.path);
+ 
+     return result;
+ 
+-    function encodePath(value) {
+-        return value && value.split('/').map(encodeURIComponent).join('/');
+-    }
+-
+     function mergeKey(source, sourceFallback, dest, key) {
+         if (source && source.hasOwnProperty(key)) {
+             dest[key] = source[key];
+@@ -207,6 +202,10 @@ function getGitInfo(gitContribute, gitRemote) {
+     }
+ }
+ 
++function encodePath(value) {
++    return String(value).replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
++}
++
+ function getPatternName(repo, gitUrlPattern) {
+     if (gitUrlPattern && gitUrlPattern.toLowerCase() in gitUrlPatternItems) {
+         return gitUrlPattern.toLowerCase();
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index d304b8d..73045a7 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -43,6 +43,7 @@ public class GitUtilityTest : TestBase
+     [InlineData("https://bitbucket.org/user/repo.git", "main", "path/to/file.cs", 0, "https://bitbucket.org/user/repo/src/main/path/to/file.cs")]
+     [InlineData("https://bitbucket.org/user/repo.git", "main", "path/to/file.cs", 10, "https://bitbucket.org/user/repo/src/main/path/to/file.cs#lines-10")]
+     [InlineData("https://dev.azure.com/user/repo/_git/repo", "main", "path/to/file.cs", 0, "https://dev.azure.com/user/repo/_git/repo?path=path/to/file.cs&version=GBmain")]
++    [InlineData("https://dev.azure.com/user/project/_git/docs", "gggggggggggggggggggggggggggggggggggggggg", @"src\Widget.cs", 1, "https://dev.azure.com/user/project/_git/docs?path=src/Widget.cs&version=GBgggggggggggggggggggggggggggggggggggggggg&line=1")]
+     [InlineData("https://dev.azure.com/user/project/_git/docs.git?name=a=b#tag", "main", "path/to/file.cs", 10, "https://dev.azure.com/user/project/_git/docs.git?path=path/to/file.cs&version=GBmain&line=10")]
+     [InlineData("https://dev.azure.com/user/repo/_git/repo", "0123456789abcdef0123456789abcdef01234567", "path/to/file.cs", 10, "https://dev.azure.com/user/repo/_git/repo?path=path/to/file.cs&version=GC0123456789abcdef0123456789abcdef01234567&line=10")]
+     [InlineData("https://user.visualstudio.com/repo/_git/repo", "main", "path/to/file.cs", 0, "https://user.visualstudio.com/repo/_git/repo?path=path/to/file.cs&version=GBmain")]
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index d18841c..b9f7cbf 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -68,6 +68,25 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         }
+     }
+ 
++    New-Item -ItemType Directory -Path (Join-Path $Directory 'docs') -Force | Out-Null
++    [IO.File]::WriteAllText((Join-Path $Directory 'docs/Part & notes.md'), '# Notes')
++    $managedBranch = 'release@' + ('a' * 38)
++    @"
++### YamlMime:ManagedReference
++items:
++- uid: Example.Widget
++  id: Widget
++  name: Widget
++  type: Class
++  langs: [csharp]
++  source:
++    remote:
++      repo: https://dev.azure.com/account/project/_git/docs
++      branch: $managedBranch
++      path: src\Widget.cs
++    startLine: 0
++"@ | Set-Content -LiteralPath (Join-Path $Directory 'Widget.yml')
++
+     # Build from a linked checkout so the edit link needs both the shared config and the worktree HEAD.
+     $gitPath = '.git-data/worktrees/site checkout'
+     $gitDir = Join-Path $Directory $gitPath
+@@ -101,14 +120,15 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         @{ Output = '_site-system-only'; WorktreeConfig = 'true'; UseGit = $true; NoRepoRemote = $true; SystemOnly = $true }
+         @{ Output = '_site-ordinary'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'foreign'; DirectCheckout = $ordinary; Branch = 'main' }
+         @{ Output = '_site-separate'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'upstream'; DirectCheckout = $separate; Branch = 'separate-topic' }
++        @{ Output = '_site-numeric-branch'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site'; ContributionBranch = 123; Branch = '123' }
+         @{ Output = '_site-encoded-branch'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site'; WorktreeBranch = 'feature/issue#42'; Branch = 'feature/issue%2342' }
+         @{ Output = '_site-worktree'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site' }
+         @{ Output = '_site-worktree-no-git'; WorktreeConfig = 'YES # enabled'; UseGit = $false; Remote = 'site' }
+         @{ Output = '_site-hex-worktree-no-git'; WorktreeConfig = '0x1'; UseGit = $false; Remote = 'site' }
+         @{ Output = '_site-dotted-origin'; WorktreeConfig = 'true'; UseGit = $false; Remote = 'site'; WorktreeSection = '[remote.OrIgIn]' }
+-        @{ Output = '_site-azure'; WorktreeConfig = 'true'; UseGit = $true; WorktreeUrl = 'https://dev.azure.com/account/project/_git/repo.git/?name=a=b#tag'; ExpectedHref = 'https://dev.azure.com/account/project/_git/repo.git?path=index.md&version=GBfeature/refs/heads/topic&line=1' }
++        @{ Output = '_site-azure'; VerifyAzureLinks = $true; WorktreeConfig = 'true'; UseGit = $true; WorktreeUrl = 'https://dev.azure.com/account/project/_git/repo.git/?name=a=b#tag'; ExpectedHref = 'https://dev.azure.com/account/project/_git/repo.git?path=index.md&version=GBfeature/refs/heads/topic&line=1' }
+         @{ Output = '_site-detached'; WorktreeUrl = 'https://github.com/example/site.git/#tag'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site'; Commit = '0123456789abcdef0123456789abcdef01234567' }
+-        @{ Output = '_site-shared'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'upstream'; CommonDirectory = $foreign; IncludeRemote = $true }
++        @{ Output = '_site-shared'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'upstream'; CommonDirectory = $foreign; IncludeRemote = $true; GitConfigCount = 'not-a-number' }
+         @{ Output = '_site-missing-include'; WorktreeConfig = 'false'; UseGit = $false; MissingInclude = $true; Remote = 'primary' }
+         @{ Output = '_site-no-git-include'; WorktreeConfig = 'true'; UseGit = $false; IncludeRemote = $true }
+         @{ Output = '_site-invalid-setting'; WorktreeConfig = 'maybe'; UseGit = $false }
+@@ -130,6 +150,12 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         $siteDirectory = $case.DirectCheckout ?? $Directory
+         $configPath = Join-Path $siteDirectory 'docfx.json'
+         $siteConfig.build.output = $case.Output
++        if ($case.ContributionBranch) {
++            $siteConfig.build.globalMetadata._gitContribute = @{ branch = $case.ContributionBranch }
++        } else {
++            $siteConfig.build.globalMetadata.Remove('_gitContribute')
++        }
++        $siteConfig.build.content[0].files = if ($case.VerifyAzureLinks) { @('index.md', 'toc.yml', 'Widget.yml', 'docs/Part & notes.md') } else { @('index.md', 'toc.yml') }
+         $siteConfig | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath -Encoding utf8
+         $remoteConfig = if ($case.NoRepoRemote) {
+             @()
+@@ -153,6 +179,7 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+             $build.Environment['GIT_CONFIG_SYSTEM'] = $globalConfig
+             [void] $build.Environment.Remove('GIT_CONFIG_NOSYSTEM')
+         }
++        if ($case.GitConfigCount) { $build.Environment['GIT_CONFIG_COUNT'] = $case.GitConfigCount }
+         if ($case.CommonDirectory) { $build.Environment['GIT_COMMON_DIR'] = $case.CommonDirectory }
+         $build.Environment['GIT_CONFIG'] = $sharedConfig
+         $build.Environment['GIT_OBJECT_DIRECTORY'] = 'missing-objects'
+@@ -192,6 +219,15 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         $branch = $case.Branch ?? $case.Commit ?? 'feature/refs/heads/topic'
+         $expected = $case.ExpectedHref ?? "https://github.com/example/$($case.Remote)/blob/$branch/index.md/#L1"
+         Assert-Condition ([Net.WebUtility]::HtmlDecode($href) -ceq $expected) "Unexpected edit link for $($case.Output): $href"
++        if ($case.VerifyAzureLinks) {
++            $notes = Get-Content -LiteralPath (Join-Path $siteDirectory "$($case.Output)/docs/Part & notes.html") -Raw
++            $notesUrl = 'https://dev.azure.com/account/project/_git/repo.git?path=docs/Part%20%26%20notes.md&version=GBfeature/refs/heads/topic&line=1'
++            Assert-Condition ([Net.WebUtility]::HtmlDecode($notes).Contains(('href="{0}"' -f $notesUrl))) 'The Azure edit link lost the document path.'
++            $managedHtml = Get-Content -LiteralPath (Join-Path $siteDirectory "$($case.Output)/Widget.html") -Raw
++            $source = [regex]::Match($managedHtml, 'title="View Source" href="([^"]+)"').Groups[1].Value
++            $wanted = 'https://dev.azure.com/account/project/_git/docs?path=src/Widget.cs&version=GBrelease%40' + ('a' * 38) + '&line=1'
++            Assert-Condition ([Net.WebUtility]::HtmlDecode($source) -ceq $wanted) "Unexpected Managed Reference source link: $source"
++        }
+     }
+     Assert-Condition ($html.Contains('<strong>Shared assets work.</strong>')) 'The generated HTML lost its Markdown content.'
+     Assert-Condition (Test-Path -LiteralPath (Join-Path $Directory '_site/public/docfx.min.js')) 'The generated site lost its JavaScript assets.'

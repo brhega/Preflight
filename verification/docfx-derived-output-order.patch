@@ -1,0 +1,13 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+index 3941f2e..8c7a275 100644
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -33,7 +33,7 @@ public class SetDerivedClassTest
+             },
+         };
+         new SetDerivedClass().Run(model, context);
+-        model.Members[0].DerivedClasses.Order(StringComparer.Ordinal).Should().Equal("N.C", "N.D", "N.E", "N.c");
++        model.Members[0].DerivedClasses.Should().Equal("N.C", "N.D", "N.E", "N.c");
+         model.Members[1].DerivedClasses.Should().Equal("N.C");
+     }
+ 

@@ -1,0 +1,23 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+index 312a70a..12c1051 100644
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -43,12 +43,18 @@ public class SetDerivedClassTest
+         var context = new ResolverContext { References = [] };
+         var first = CreateModel("N.C");
+         var second = CreateModel("N.D");
++        var withoutImplementers = new MetadataModel
++        {
++            Members = [new() { Name = "N.I", Type = MemberType.Interface }],
++        };
+ 
+         resolver.Run(first, context);
+         resolver.Run(second, context);
++        resolver.Run(withoutImplementers, context);
+ 
+         first.Members[0].DerivedClasses.Should().Equal("N.C");
+         second.Members[0].DerivedClasses.Should().Equal("N.D");
++        withoutImplementers.Members[0].DerivedClasses.Should().BeNull();
+ 
+         static MetadataModel CreateModel(string implementer) => new()
+         {

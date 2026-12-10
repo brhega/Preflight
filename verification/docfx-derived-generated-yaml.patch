@@ -1,0 +1,61 @@
+diff --git a/test/Docfx.Dotnet.Tests/DotnetApiCatalogTest.cs b/test/Docfx.Dotnet.Tests/DotnetApiCatalogTest.cs
+--- a/test/Docfx.Dotnet.Tests/DotnetApiCatalogTest.cs
++++ b/test/Docfx.Dotnet.Tests/DotnetApiCatalogTest.cs
+@@ -2,6 +2,7 @@
+ // The .NET Foundation licenses this file to you under the MIT license.
+ 
+ using Docfx.Common;
++using Docfx.DataContracts.ManagedReference;
+ using Docfx.Tests.Common;
+ using Xunit;
+ 
+@@ -100,6 +101,24 @@
+         Assert.True(File.Exists(Path.Combine(_outputFolder, ".manifest")));
+     }
+ 
++    [Fact]
++    public async Task ManagedReferenceYamlListsEachGenericInterfaceImplementerOnce()
++    {
++        var inputFile = CreateFile("input.cs", """
++            namespace Sample;
++            public interface I<T> { }
++            public interface ITag { }
++            public class C : I<int>, ITag, I<string> { }
++            public class D : I<string> { }
++            """, _inputFolder);
++
++        await GenerateMetadata(inputFile);
++
++        var page = YamlUtility.Deserialize<PageViewModel>(Path.Combine(_outputFolder, "Sample.I-1.yml"));
++        var item = Assert.Single(page.Items, item => item.Uid == "Sample.I`1");
++        Assert.Equal(new[] { "Sample.C", "Sample.D" }, item.DerivedClasses);
++    }
++
+     private string CreateExcludeAllFilter() => CreateFile("filterConfig.yml",
+         """
+         apiRules:
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -36,7 +36,9 @@
+             },
+         };
+         new SetDerivedClass().Run(model, context);
+-        model.Members[0].DerivedClasses.Should().Equal("N.C", "N.D", "N.E", "N.c");
++        string[] expected = ["N.C", "N.D", "N.E", "N.c"];
++        Array.Sort(expected);
++        model.Members[0].DerivedClasses.Should().Equal(expected);
+         model.Members[1].DerivedClasses.Should().Equal("N.C");
+     }
+ 
+@@ -166,7 +168,9 @@
+ 
+         new SetDerivedClass().Run(model, context);
+ 
+-        model.Members[0].DerivedClasses.Should().Equal("N.A", "N.Z", "N.a");
++        string[] expected = ["N.A", "N.Z", "N.a"];
++        Array.Sort(expected);
++        model.Members[0].DerivedClasses.Should().Equal(expected);
+         model.Members[1].DerivedClasses.Should().Equal("N.Other");
+     }
+ }

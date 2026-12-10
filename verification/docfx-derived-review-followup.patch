@@ -1,0 +1,45 @@
+diff --git a/src/Docfx.Dotnet/ManagedReference/Resolvers/SetDerivedClass.cs b/src/Docfx.Dotnet/ManagedReference/Resolvers/SetDerivedClass.cs
+--- a/src/Docfx.Dotnet/ManagedReference/Resolvers/SetDerivedClass.cs
++++ b/src/Docfx.Dotnet/ManagedReference/Resolvers/SetDerivedClass.cs
+@@ -36,11 +36,9 @@
+                 // ignore System.Object's derived class
+                 if (superClass != "System.Object")
+                 {
+-                    ref var derivedClasses = ref CollectionsMarshal.GetValueRefOrAddDefault(derivedClassMapping, superClass, out var exists);
+-                    if (exists)
+-                        derivedClasses.Add(item.Name);
+-                    else
+-                        derivedClasses = [item.Name];
++                    ref var derivedClasses = ref CollectionsMarshal.GetValueRefOrAddDefault(derivedClassMapping, superClass, out _);
++                    derivedClasses ??= [];
++                    derivedClasses.Add(item.Name);
+                 }
+             }
+ 
+@@ -57,11 +55,9 @@
+                         superClass = referenceItem.Definition ?? superClass;
+                     }
+ 
+-                    ref var derivedClasses = ref CollectionsMarshal.GetValueRefOrAddDefault(derivedClassMapping, superClass, out var exists);
+-                    if (exists)
+-                        derivedClasses.Add(item.Name);
+-                    else
+-                        derivedClasses = [item.Name];
++                    ref var derivedClasses = ref CollectionsMarshal.GetValueRefOrAddDefault(derivedClassMapping, superClass, out _);
++                    derivedClasses ??= [];
++                    derivedClasses.Add(item.Name);
+                 }
+             }
+         }
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -24,7 +24,7 @@
+                 new() { Name = "N.c", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 new() { Name = "N.E", Type = MemberType.Class, Implements = ["N.IConverter{System.String}"] },
+                 new() { Name = "N.D", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+-                new() { Name = "N.C", Type = implementerType, Implements = ["N.IConverter{System.Int32}", "N.IConverter{System.String}", "N.iconverter`1"] },
++                new() { Name = "N.C", Type = implementerType, Implements = ["N.IConverter{System.Int32}", "N.iconverter`1", "N.IConverter{System.String}"] },
+             ],
+         };
+         var context = new ResolverContext

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="../WorktreeEnvironment.cs" Link="WorktreeEnvironment.cs" />
+    <ProjectReference Include="../Preflight.Core.Access.Source.Interface/Preflight.Core.Access.Source.Interface.csproj" />
+  </ItemGroup>
+</Project>

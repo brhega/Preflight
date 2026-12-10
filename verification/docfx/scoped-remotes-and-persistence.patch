@@ -1,0 +1,295 @@
+diff --git a/src/Docfx.Common/Git/GitUtility.cs b/src/Docfx.Common/Git/GitUtility.cs
+index c2168f8..f44deb5 100644
+--- a/src/Docfx.Common/Git/GitUtility.cs
++++ b/src/Docfx.Common/Git/GitUtility.cs
+@@ -2,6 +2,8 @@
+ // The .NET Foundation licenses this file to you under the MIT license.
+ 
+ using System.Collections.Concurrent;
++using System.ComponentModel;
++using System.Diagnostics;
+ using System.Text.RegularExpressions;
+ using Docfx.Plugins;
+ 
+@@ -135,7 +137,7 @@ public static partial class GitUtility
+ 
+         static Repo? GetRepoInfoCore(string directory, string gitRoot)
+         {
+-            var remoteUrls = ParseRemoteUrls(gitRoot);
++            var remoteUrls = ReadGitRemotes(directory, gitRoot) ?? ReadSharedRemotes(gitRoot).ToList();
+             var url = remoteUrls.FirstOrDefault(r => r.key == "origin").value ?? remoteUrls.FirstOrDefault().value;
+             if (string.IsNullOrEmpty(url))
+                 return null;
+@@ -169,52 +171,73 @@ public static partial class GitUtility
+             return null;
+         }
+ 
+-        static List<(string key, string value)> ParseRemoteUrls(string gitRoot)
++        static List<(string key, string value)>? ReadGitRemotes(string directory, string gitRoot)
+         {
+-            var commonDirFile = Path.Combine(gitRoot, "commondir");
+-            var commonDir = File.Exists(commonDirFile) ? Path.Combine(gitRoot, File.ReadAllText(commonDirFile).TrimEnd('\r', '\n')) : gitRoot;
+-            var remotes = new List<(string key, string value)>();
+-            if (ReadConfig(Path.Combine(commonDir, "config")))
++            var start = new ProcessStartInfo("git")
+             {
+-                ReadConfig(Path.Combine(gitRoot, "config.worktree"));
+-            }
+-            return remotes;
++                WorkingDirectory = Path.GetFullPath(directory),
++                UseShellExecute = false,
++                CreateNoWindow = true,
++                RedirectStandardOutput = true,
++                RedirectStandardError = true,
++                ArgumentList =
++                {
++                    "--git-dir", Path.GetFullPath(gitRoot), "--work-tree", Path.GetFullPath(directory),
++                    "config", "--includes", "--show-scope", "--null", "--get-regexp", @"^remote\..+\.url$",
++                }
++            };
++            try
++            {
++                using var git = Process.Start(start)!;
++                var errors = git.StandardError.ReadToEndAsync();
++                var records = git.StandardOutput.ReadToEnd().Split('\0');
++                git.WaitForExit();
++                errors.GetAwaiter().GetResult();
++                if (git.ExitCode == 1)
++                    return [];
++                if (git.ExitCode != 0)
++                    return null;
++
++                var remotes = new List<(string key, string value)>();
++                for (var i = 0; i + 1 < records.Length; i += 2)
++                {
++                    if (records[i] is not ("local" or "worktree"))
++                        continue;
+ 
+-            bool ReadConfig(string path)
++                    // Git separates the full key and its decoded value with a newline.
++                    var entry = records[i + 1].Split('\n', 2);
++                    if (entry.Length == 2 && !string.IsNullOrWhiteSpace(entry[1]))
++                        remotes.Add((entry[0]["remote.".Length..^".url".Length], entry[1]));
++                }
++                return remotes;
++            }
++            catch (Win32Exception)
+             {
+-                if (!File.Exists(path))
+-                    return false;
++                return null;
++            }
++        }
++
++        static IEnumerable<(string key, string value)> ReadSharedRemotes(string gitRoot)
++        {
++            var commonDirFile = Path.Combine(gitRoot, "commondir");
++            var commonDir = File.Exists(commonDirFile) ? Path.Combine(gitRoot, File.ReadAllText(commonDirFile).TrimEnd('\r', '\n')) : gitRoot;
++            var configPath = Path.Combine(commonDir, "config");
++            if (!File.Exists(configPath))
++                yield break;
+ 
+-                var worktreeConfig = false;
+-                var section = "";
+-                var remote = "";
+-                foreach (var text in File.ReadLines(path))
++            var key = "";
++            foreach (var text in File.ReadLines(configPath))
++            {
++                var line = text.Trim();
++                if (line.StartsWith('['))
+                 {
+-                    var line = text.Trim();
+-                    if (line.StartsWith('['))
+-                    {
+-                        section = line;
+-                        remote = RemoteRegex().Match(line).Groups[1].Value;
+-                        continue;
+-                    }
+-
+-                    var separator = line.IndexOf('=');
+-                    var name = (separator < 0 ? line : line[..separator]).TrimEnd();
+-                    var value = separator < 0 ? "" : line[(separator + 1)..].Trim();
+-                    if (remote.Length > 0 && name.Equals("url", StringComparison.OrdinalIgnoreCase))
+-                    {
+-                        remotes.Add((remote, value));
+-                    }
+-                    else if (section.Equals("[extensions]", StringComparison.OrdinalIgnoreCase) &&
+-                             name.Equals("worktreeConfig", StringComparison.OrdinalIgnoreCase))
+-                    {
+-                        value = value.Split('#', ';')[0].Trim().Trim('"');
+-                        worktreeConfig = separator < 0 || value.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+-                            value.Equals("yes", StringComparison.OrdinalIgnoreCase) || value.Equals("on", StringComparison.OrdinalIgnoreCase) ||
+-                            (long.TryParse(value, out var number) && number != 0);
+-                    }
++                    var remote = RemoteRegex().Replace(line, "$1");
++                    key = remote != line ? remote : "";
++                }
++                else if (line.StartsWith("url = ") && !string.IsNullOrEmpty(key))
++                {
++                    yield return (key, line["url = ".Length..].Trim());
+                 }
+-                return worktreeConfig;
+             }
+         }
+     }
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index f25d14a..a09b298 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -65,11 +65,19 @@ public class GitUtilityTest : TestBase
+     [InlineData("worktreeConfig", "upstream", "worktree")]
+     [InlineData("", "upstream", "shared")]
+     [InlineData("worktreeConfig = true", "origin", "shared")]
+-    public void LinkedWorktreeReadsConfiguredRemotes(string extension, string sharedRemote, string repository)
++    [InlineData("worktreeConfig = true", "upstream", "shared", "")]
++    [InlineData("worktreeConfig = true", "upstream", "shared", "  ")]
++    [InlineData("worktreeConfig = false\nworktreeConfig = true", "upstream", "worktree")]
++    [InlineData("worktreeConfig = true", "upstream", "worktree?name=a=b#tag", "https://github.com/example/worktree?name=a=b#tag")]
++    public void LinkedWorktreeReadsConfiguredRemotes(string extension, string sharedRemote, string repository, string worktreeUrl = "https://github.com/example/worktree")
+     {
+         var root = GetRandomFolder();
+-        CreateFile(".git/config", ["[extensions]", extension, $"[remote \"{sharedRemote}\"]", "url = https://github.com/example/shared"], root);
+-        CreateFile(".git/worktrees/feature/config.worktree", ["[remote \"origin\"]", "url = https://github.com/example/worktree"], root);
++        Directory.CreateDirectory(Path.Combine(root, ".git", "objects"));
++        Directory.CreateDirectory(Path.Combine(root, ".git", "refs"));
++        CreateFile(".git/HEAD", ["ref: refs/heads/main"], root);
++        CreateFile(".git/config", ["[core]", "repositoryformatversion = 1", "bare = false", "[extensions] # worktree settings", extension, $"[remote \"{sharedRemote}\"]",
++            "url = https://github.com/example/shared", $"[remote \"{sharedRemote}\"]", "url = https://github.com/example/second"], root);
++        CreateFile(".git/worktrees/feature/config.worktree", ["[remote \"origin\"]", $"url=\"{worktreeUrl}\" # worktree remote"], root);
+         CreateFile(".git/worktrees/feature/commondir", ["../.."], root);
+         CreateFile(".git/worktrees/feature/HEAD", ["ref: refs/heads/feature"], root);
+         CreateFile("feature/.git", ["gitdir: ../.git/worktrees/feature"], root);
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index f51456a..ed72628 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -40,7 +40,7 @@ function Read-ZipText($Entry) {
+     }
+ }
+ 
+-function Test-Tool([string] $Executable, [string] $Directory) {
++function Test-Tool([string] $Executable, [string] $Directory, [switch] $WithoutGit) {
+     New-Item -ItemType Directory -Path $Directory | Out-Null
+     $versionOutput = Invoke-Checked $Executable @('--version')
+     Assert-Condition (($versionOutput -join "`n").StartsWith($version)) 'The wrong tool version was executed.'
+@@ -72,16 +72,22 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+ 
+     # Build from a linked checkout so the edit link needs both the shared config and the worktree HEAD.
+     $gitDir = Join-Path $Directory '.git-data/worktrees/site'
+-    New-Item -ItemType Directory -Path $gitDir -Force | Out-Null
++    New-Item -ItemType Directory -Path $gitDir, (Join-Path $Directory '.git-data/objects'), (Join-Path $Directory '.git-data/refs') -Force | Out-Null
+     Set-Content -LiteralPath (Join-Path $Directory '.git') -Value 'gitdir: .git-data/worktrees/site'
+-    Set-Content -LiteralPath (Join-Path $Directory '.git-data/config') -Value '[extensions]', 'worktreeConfig = true', '[remote "upstream"]', 'url = https://github.com/example/upstream'
+-    Set-Content -LiteralPath (Join-Path $gitDir 'config.worktree') -Value '[remote "origin"]', 'url = https://github.com/example/site'
++    if ($WithoutGit) {
++        Set-Content -LiteralPath (Join-Path $Directory '.git-data/config') -Value '[remote "origin"]', 'url = https://github.com/example/site'
++    }
++    else {
++        Set-Content -LiteralPath (Join-Path $Directory '.git-data/config') -Value '[core]', 'repositoryformatversion = 1', 'bare = false', '[extensions] # worktree settings', 'worktreeConfig = true', '[remote "upstream"]', 'url = https://github.com/example/upstream'
++        Set-Content -LiteralPath (Join-Path $gitDir 'config.worktree') -Value '[remote "origin"]', 'url="https://github.com/example/site" # origin'
++    }
+     Set-Content -LiteralPath (Join-Path $Directory '.git-data/HEAD') -Value 'ref: refs/heads/main'
+     Set-Content -LiteralPath (Join-Path $gitDir 'commondir') -Value '../..'
+     Set-Content -LiteralPath (Join-Path $gitDir 'HEAD') -Value 'ref: refs/heads/feature/refs/heads/topic'
+ 
+     $build = [Diagnostics.ProcessStartInfo]::new($Executable)
+     $build.UseShellExecute = $false
++    if ($WithoutGit) { $build.Environment['PATH'] = '' }
+     foreach ($arg in @('build', $configPath, '--warningsAsErrors')) { $build.ArgumentList.Add($arg) }
+     foreach ($name in @('DOCFX_SOURCE_BRANCH_NAME', 'DOCFX_SOURCE_REPOSITORY_URL', 'GITHUB_REF_NAME',
+         'APPVEYOR_REPO_BRANCH', 'Git_Branch', 'CI_BUILD_REF_NAME', 'GIT_LOCAL_BRANCH', 'GIT_BRANCH', 'BUILD_SOURCEBRANCHNAME')) {
+@@ -202,7 +208,7 @@ try {
+         Assert-Condition ($runtimeConfig.runtimeOptions.configProperties['Docfx.DotnetToolMode'] -ne $true) 'Tool packaging mode leaked into the normal publish output.'
+         Assert-Condition (Test-Path -LiteralPath (Join-Path $PublishDirectory 'templates/modern/public/docfx.min.js')) 'Normal publish output lost its local templates.'
+         $executable = Join-Path $PublishDirectory $(if ($IsWindows) { 'docfx.exe' } else { 'docfx' })
+-        Test-Tool $executable (Join-Path $temp 'site-publish')
++        Test-Tool $executable (Join-Path $temp 'site-publish') -WithoutGit
+     }
+     Write-Host "Verified shared templates, installed tools ($($Frameworks -join ', ')), and supplied publish output."
+ }
+diff --git a/test/docfx.Tests/RtlLanguageTest.cs b/test/docfx.Tests/RtlLanguageTest.cs
+index ae85d1e..b1aa5ba 100644
+--- a/test/docfx.Tests/RtlLanguageTest.cs
++++ b/test/docfx.Tests/RtlLanguageTest.cs
+@@ -422,10 +422,9 @@ public class RtlLanguageTest : TestBase
+                 Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", "كتاب"));
+                 Assert.DoesNotContain(console, message => message.Contains("Version mismatch when loading serialised index"));
+ 
+-                var original = await ChangeCachedIndexVersionAsync(page, offset: -1);
+-                Assert.True(Version.TryParse(original.GetProperty("version").GetString(), out _), "The saved index retains Lunr's serialized version.");
+-                Assert.Empty(await SearchAsync(page, baseUrl, "/ar/", "كتاب"));
+-
++                var original = await InspectCacheAsync(page);
++                var currentVersion = original.GetProperty("indexVersion").GetInt32();
++                await AssertRebuildAsync(offset: -1, "olderword");
+                 await AssertRebuildAsync(offset: 1, "rollbackword");
+                 await AssertRebuildAsync(offset: null, "upgradeword");
+ 
+@@ -433,6 +432,7 @@ public class RtlLanguageTest : TestBase
+                 hit["keywords"] = "publishedword";
+                 WriteIndex(indexedAt.AddSeconds(2));
+                 Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", "publishedword"));
++                await AssertSavedIndexAsync();
+ 
+                 // Loading the language packs raised no error
+                 Assert.DoesNotContain(console, message => message.Contains("Cannot load the search language"));
+@@ -440,11 +440,20 @@ public class RtlLanguageTest : TestBase
+ 
+                 async Task AssertRebuildAsync(int? offset, string keyword)
+                 {
+-                    var rebuilt = await ChangeCachedIndexVersionAsync(page, offset);
+-                    Assert.Equal(original.GetProperty("indexVersion").GetInt32(), rebuilt.GetProperty("indexVersion").GetInt32());
++                    await InspectCacheAsync(page, offset);
+                     hit["keywords"] = keyword;
+                     WriteIndex(indexedAt);
+                     Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", keyword));
++                    await AssertSavedIndexAsync();
++                }
++
++                async Task AssertSavedIndexAsync()
++                {
++                    var saved = await InspectCacheAsync(page);
++                    var etag = await page.EvaluateAsync<string>("async () => (await fetch('index.json')).headers.get('etag')");
++                    Assert.Equal(etag, saved.GetProperty("etag").GetString());
++                    Assert.Equal(currentVersion, saved.GetProperty("indexVersion").GetInt32());
++                    Assert.True(Version.TryParse(saved.GetProperty("version").GetString(), out _), "The saved index retains Lunr's serialized version.");
+                 }
+ 
+                 void WriteIndex(DateTime timestamp)
+@@ -455,7 +464,7 @@ public class RtlLanguageTest : TestBase
+             }, etagPath: "/ar/index.json");
+     }
+ 
+-    private static Task<JsonElement> ChangeCachedIndexVersionAsync(IPage page, int? offset)
++    private static Task<JsonElement> InspectCacheAsync(IPage page, int? offset = 0)
+     {
+         return page.EvaluateAsync<JsonElement>("""
+             async offset => {
+@@ -465,14 +474,15 @@ public class RtlLanguageTest : TestBase
+                 open.onerror = () => reject(open.error)
+               })
+               try {
+-                const transaction = db.transaction('lunr', 'readwrite')
++                const transaction = db.transaction('lunr', offset === 0 ? 'readonly' : 'readwrite')
+                 const store = transaction.objectStore('lunr')
+                 const lookup = store.get('index')
+                 const index = JSON.parse(await new Promise((resolve, reject) => {
+                   lookup.onsuccess = () => resolve(lookup.result)
+                   lookup.onerror = () => reject(lookup.error)
+                 }))
+-                const versions = { version: index.version, indexVersion: index.indexVersion }
++                const metadata = { etag: index.etag, version: index.version, indexVersion: index.indexVersion }
++                if (offset === 0) return metadata
+                 if (offset === null) {
+                   // Previous releases stored the DocFX format in Lunr's version field.
+                   index.version = index.indexVersion
+@@ -485,7 +495,7 @@ public class RtlLanguageTest : TestBase
+                   transaction.oncomplete = resolve
+                   transaction.onabort = () => reject(transaction.error)
+                 })
+-                return versions
++                return metadata
+               } finally {
+                 db.close()
+               }

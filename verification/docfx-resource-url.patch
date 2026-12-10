@@ -1,0 +1,179 @@
+diff --git a/src/Docfx.Build/MarkupResultUtility.cs b/src/Docfx.Build/MarkupResultUtility.cs
+index 53304e2..857bde9 100644
+--- a/src/Docfx.Build/MarkupResultUtility.cs
++++ b/src/Docfx.Build/MarkupResultUtility.cs
+@@ -3,6 +3,7 @@
+ 
+ using System.Collections.Immutable;
+ using System.Net;
++using System.Web;
+ using Docfx.Common;
+ using Docfx.Plugins;
+ using HtmlAgilityPack;
+@@ -80,7 +81,7 @@ public static class MarkupUtility
+         {
+             string anchor = null;
+             var link = pair.Attr;
+-            string linkFile = link.Value;
++            string linkFile = HttpUtility.HtmlDecode(link.Value);
+             var index = linkFile.IndexOfAny(UriFragmentOrQueryString);
+             if (index != -1)
+             {
+@@ -93,7 +94,7 @@ public static class MarkupUtility
+                 var file = path.GetPathFromWorkingFolder();
+                 if (sourceFiles.ContainsKey(file))
+                 {
+-                    link.Value = file.UrlEncode() + anchor;
++                    link.Value = HttpUtility.HtmlAttributeEncode(file.UrlEncode() + anchor);
+                 }
+ 
+                 if (!fileLinkSources.TryGetValue(file, out List<LinkSourceInfo> sources))
+diff --git a/src/Docfx.Build/TemplateProcessors/TemplateModelTransformer.cs b/src/Docfx.Build/TemplateProcessors/TemplateModelTransformer.cs
+index af9bbb0..1b46aa2 100644
+--- a/src/Docfx.Build/TemplateProcessors/TemplateModelTransformer.cs
++++ b/src/Docfx.Build/TemplateProcessors/TemplateModelTransformer.cs
+@@ -381,16 +381,16 @@ public class TemplateModelTransformer
+ 
+     private void UpdateHref(HtmlNode link, string attribute, IDocumentBuildContext context, string sourceFilePath, string destFilePath)
+     {
+-        var originalHref = link.GetAttributeValue(attribute, null);
++        var originalHref = HttpUtility.HtmlDecode(link.GetAttributeValue(attribute, null));
+         var path = UriUtility.GetPath(originalHref);
+-        var anchorFromNode = link.GetAttributeValue("anchor", null);
++        var anchorFromNode = HttpUtility.HtmlDecode(link.GetAttributeValue("anchor", null));
+         var segments = anchorFromNode ?? UriUtility.GetQueryStringAndFragment(originalHref);
+         link.Attributes.Remove("anchor");
+         if (RelativePath.TryParse(path) == null)
+         {
+             if (!string.IsNullOrEmpty(anchorFromNode))
+             {
+-                link.SetAttributeValue(attribute, originalHref + anchorFromNode);
++                link.SetAttributeValue(attribute, HttpUtility.HtmlAttributeEncode(originalHref + anchorFromNode));
+             }
+             return;
+         }
+@@ -398,8 +398,7 @@ public class TemplateModelTransformer
+ 
+         // fragment and query in original href takes precedence over the one from hrefGenerator
+         var href = _settings.HrefGenerator?.GenerateHref(fli);
+-        link.SetAttributeValue(
+-            attribute,
+-            href == null ? fli.Href + segments : UriUtility.MergeHref(href, segments));
++        var value = href == null ? fli.Href + segments : UriUtility.MergeHref(href, segments);
++        link.SetAttributeValue(attribute, HttpUtility.HtmlAttributeEncode(value));
+     }
+ }
+diff --git a/src/Docfx.Common/UriUtility.cs b/src/Docfx.Common/UriUtility.cs
+index 1daf313..a607ae2 100644
+--- a/src/Docfx.Common/UriUtility.cs
++++ b/src/Docfx.Common/UriUtility.cs
+@@ -79,11 +79,14 @@ public static class UriUtility
+ 
+         foreach (var key in sourceParameters.AllKeys)
+         {
+-            targetParameters.Set(key, sourceParameters[key]);
++            var values = sourceParameters.GetValues(key);
++            targetParameters.Set(key, values[0]);
++            foreach (var value in values.Skip(1))
++                targetParameters.Add(key, value);
+         }
+ 
+         var path = sourcePath?.Length == 0 ? targetPath : sourcePath;
+-        var query = targetParameters.HasKeys() ? QueryMarker + targetParameters.ToString() : string.Empty;
++        var query = targetParameters.Count > 0 ? QueryMarker + targetParameters.ToString() : string.Empty;
+         var fragment = sourceFragment?.Length == 0 ? targetFragment : sourceFragment;
+ 
+         return path + query + fragment;
+diff --git a/test/Docfx.Build.Tests/DocumentBuilderTest.cs b/test/Docfx.Build.Tests/DocumentBuilderTest.cs
+index 8a04f41..5f2c410 100644
+--- a/test/Docfx.Build.Tests/DocumentBuilderTest.cs
++++ b/test/Docfx.Build.Tests/DocumentBuilderTest.cs
+@@ -311,7 +311,7 @@ public class DocumentBuilderTest : TestBase
+                         "Test invalid xref with attribute: <span class=\"xref\">Foo&lt;T&gt;</span>",
+                         "Test external xref with absolute URL and anchor: <a class=\"xref\" href=\"https://docs.python.org/3.5/library/stdtypes.html#str\">str</a>",
+                         "Test invalid autolink xref: &lt;xref:?displayProperty=fullName&gt;",
+-                        "Test href generator: <a href=\"GH.md?isAbbreviated=true&shouldBeAbbreviated=true#test\">GitHub</a>",
++                        "Test href generator: <a href=\"GH.md?isAbbreviated=true&amp;shouldBeAbbreviated=true#test\">GitHub</a>",
+                         "Test href generator: <a href=\"Git.md?shouldBeAbbreviated=true#test\">Git</a></p>",
+                         "<p>",
+                         "test",
+@@ -687,6 +687,7 @@ exports.getOptions = function (){
+                 "# Hello World",
+                 "Test image: ![image 1](../" + resourceFile + "#gh-dark-mode-only)",
+                 "Test image: ![image 2](../" + resourceFile + "?v=2#gh-dark-mode-only)",
++                "Test image: ![version](../" + resourceFile + "?v=2)",
+                 "Test video: <video src=\"../" + resourceFile + "#t=10\"></video>",
+                 "Test link: [link](../" + resourceFile + "#page=5)",
+             ],
+@@ -694,7 +695,7 @@ exports.getOptions = function (){
+ 
+         FileCollection files = new(Directory.GetCurrentDirectory());
+         files.Add(DocumentType.Article, new[] { conceptualFile });
+-        files.Add(DocumentType.Resource, new[] { resourceFile });
++        files.Add(DocumentType.Resource, new[] { resourceFile }, destinationDir: "assets");
+         #endregion
+ 
+         BuildDocument(files, new Dictionary<string, object>(), templateFolder: _templateFolder);
+@@ -704,14 +705,44 @@ exports.getOptions = function (){
+             string.Join(
+                 "\n",
+                 "",
+-                $"<p>Test image: <img src=\"../{resourceFile}#gh-dark-mode-only\" alt=\"image 1\">",
+-                $"Test image: <img src=\"../{resourceFile}?v=2#gh-dark-mode-only\" alt=\"image 2\">",
+-                $"Test video: <video src=\"../{resourceFile}#t=10\"></video>",
+-                $"Test link: <a href=\"../{resourceFile}#page=5\">link</a></p>",
++                $"<p>Test image: <img src=\"../assets/{resourceFile}#gh-dark-mode-only\" alt=\"image 1\">",
++                $"Test image: <img src=\"../assets/{resourceFile}?v=2#gh-dark-mode-only\" alt=\"image 2\">",
++                $"Test image: <img src=\"../assets/{resourceFile}?v=2\" alt=\"version\">",
++                $"Test video: <video src=\"../assets/{resourceFile}#t=10\"></video>",
++                $"Test link: <a href=\"../assets/{resourceFile}#page=5\">link</a></p>",
+                 ""),
+             File.ReadAllText(conceptualOutputPath));
+     }
+ 
++    [Theory]
++    [InlineData("layers.svg")]
++    [InlineData("layers&colors.svg")]
++    public void CustomResourceUrlPreservesRepeatedQueryValues(string resourceName)
++    {
++        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
++        var article = CreateFile("article.md", $"![layers]({resourceName}?layer=red&layer=blue#view)", _inputFolder);
++        var image = CreateFile(resourceName, "<svg xmlns='http://www.w3.org/2000/svg'/>", _inputFolder);
++        var files = new FileCollection(Directory.GetCurrentDirectory());
++        files.Add(DocumentType.Article, [article], _inputFolder, ".");
++        files.Add(DocumentType.Resource, [image], _inputFolder, "assets");
++
++        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder) { HrefGenerator = new CdnResourceGenerator() };
++        BuildDocument(files, [], settings, _templateFolder);
++
++        var page = new HtmlAgilityPack.HtmlDocument();
++        page.Load(Path.Combine(_outputFolder, "article.html"));
++        var src = page.DocumentNode.SelectSingleNode("//img").GetAttributeValue("src", "");
++        var url = new Uri(WebUtility.HtmlDecode(src));
++        Assert.Equal($"https://cdn.example/assets/{resourceName}", Uri.UnescapeDataString(url.GetLeftPart(UriPartial.Path)));
++        Assert.Equal("?keep=1&layer=red&layer=blue", url.Query);
++        Assert.Equal("#view", url.Fragment);
++    }
++
++    private sealed class CdnResourceGenerator : ICustomHrefGenerator
++    {
++        public string GenerateHref(IFileLinkInfo link) => $"https://cdn.example/{link.Href}?keep=1&layer=old";
++    }
++
+     [Fact]
+     public void TestBuildWithInvalidPathWithTokenAndMapping()
+     {
+diff --git a/test/Docfx.Common.Tests/UriUtilityTest.cs b/test/Docfx.Common.Tests/UriUtilityTest.cs
+index de4493b..58ef488 100644
+--- a/test/Docfx.Common.Tests/UriUtilityTest.cs
++++ b/test/Docfx.Common.Tests/UriUtilityTest.cs
+@@ -35,6 +35,9 @@ public class UriUtilityTest
+     [InlineData("?a=1", "#fragment", "?a=1#fragment")]
+     [InlineData("#fragment", "?a=1", "?a=1#fragment")]
+     [InlineData("a.html", "b.html", "b.html")]
++    [InlineData("?keep=1&layer=old&last=2", "?layer=red&layer=blue", "?keep=1&layer=red&layer=blue&last=2")]
++    [InlineData("?layer=red&layer=blue", "#view", "?layer=red&layer=blue#view")]
++    [InlineData("image.svg", "?download", "image.svg?download")]
+     [InlineData("a.html?a=1&c=11#target", "b.html?b=2&c=22#source", "b.html?a=1&c=22&b=2#source")]
+     [InlineData("a.html?a=1&c=11#target", "?b=2&c=22#source", "a.html?a=1&c=22&b=2#source")]
+     [Theory]

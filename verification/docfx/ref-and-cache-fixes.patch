@@ -1,0 +1,199 @@
+diff --git a/src/Docfx.Common/Git/GitUtility.cs b/src/Docfx.Common/Git/GitUtility.cs
+index 26f5f18..94bedf7 100644
+--- a/src/Docfx.Common/Git/GitUtility.cs
++++ b/src/Docfx.Common/Git/GitUtility.cs
+@@ -16,6 +16,7 @@ public static partial class GitUtility
+     record Repo(string path, string url, string branch);
+ 
+     private static readonly ConcurrentDictionary<string, Repo?> s_cache = new();
++    private static readonly string[] s_headPrefixes = ["ref: refs/heads/", "ref: refs/remotes/", "ref: refs/tags/", "ref: "];
+ 
+     private static readonly string? s_branch =
+         Env("DOCFX_SOURCE_BRANCH_NAME") ??
+@@ -102,6 +103,18 @@ public static partial class GitUtility
+         }
+     }
+ 
++    internal static string ParseHead(string contents)
++    {
++        var head = contents.Trim();
++        foreach (var prefix in s_headPrefixes)
++        {
++            if (head.StartsWith(prefix, StringComparison.Ordinal))
++                return head[prefix.Length..];
++        }
++
++        return head;
++    }
++
+     private const string GitDir = "gitdir: ";
+ 
+     private static Repo? GetRepoInfo(string? directory)
+@@ -136,14 +149,7 @@ public static partial class GitUtility
+             string? GetBranchName()
+             {
+                 var headPath = Path.Combine(gitRoot, "HEAD");
+-                var head = File.Exists(headPath) ? File.ReadAllText(headPath).Trim() : null;
+-                if (head == null)
+-                    return null;
+-
+-                if (head.StartsWith("ref: "))
+-                    return head.Substring("ref: ".Length).Replace("refs/heads/", "").Replace("refs/remotes/", "").Replace("refs/tags/", "");
+-
+-                return head;
++                return File.Exists(headPath) ? ParseHead(File.ReadAllText(headPath)) : null;
+             }
+         }
+ 
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index 27bd1c8..baea63a 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -47,6 +47,17 @@ public class GitUtilityTest : TestBase
+         Assert.Equal(result, GitUtility.GetSourceUrl(new(repo, branch, path, line)));
+     }
+ 
++    [Theory]
++    [InlineData("ref: refs/heads/feature/refs/heads/topic\n", "feature/refs/heads/topic")]
++    [InlineData("ref: refs/remotes/origin/feature/refs/tags/v1\r\n", "origin/feature/refs/tags/v1")]
++    [InlineData("ref: refs/tags/release/refs/heads/topic", "release/refs/heads/topic")]
++    [InlineData("ref: refs/custom/topic", "refs/custom/topic")]
++    [InlineData("0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef01234567")]
++    public void ParseHeadPreservesTheReferenceName(string contents, string expected)
++    {
++        Assert.Equal(expected, GitUtility.ParseHead(contents));
++    }
++
+     [Fact]
+     public void LinkedWorktreeReadsTheSharedRemote()
+     {
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index 961e089..4e8a0e3 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -76,7 +76,7 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+     Set-Content -LiteralPath (Join-Path $Directory '.git') -Value 'gitdir: .git-data/worktrees/site'
+     Set-Content -LiteralPath (Join-Path $Directory '.git-data/config') -Value '[remote "origin"]', 'url = https://github.com/example/site'
+     Set-Content -LiteralPath (Join-Path $gitDir 'commondir') -Value '../..'
+-    Set-Content -LiteralPath (Join-Path $gitDir 'HEAD') -Value 'ref: refs/heads/package-test'
++    Set-Content -LiteralPath (Join-Path $gitDir 'HEAD') -Value 'ref: refs/heads/feature/refs/heads/topic'
+ 
+     $build = [Diagnostics.ProcessStartInfo]::new($Executable)
+     $build.UseShellExecute = $false
+@@ -94,7 +94,10 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         $process.Dispose()
+     }
+     $html = Get-Content -LiteralPath (Join-Path $Directory '_site/index.html') -Raw
+-    Assert-Condition ($html.Contains('https://github.com/example/site/blob/package-test/index.md')) 'The edit link lost the worktree repository, branch or source path.'
++    $links = [regex]::Matches($html, '<a\b[^>]*\sclass="[^"]*\bedit-link\b[^"]*"[^>]*>')
++    Assert-Condition ($links.Count -eq 1) 'The generated site must have one Edit this page link.'
++    $href = [regex]::Match($links[0].Value, '\shref="([^"]*)"').Groups[1].Value
++    Assert-Condition ($href -ceq 'https://github.com/example/site/blob/feature/refs/heads/topic/index.md/#L1') 'The edit link lost the worktree repository, branch or source path.'
+     Assert-Condition ($html.Contains('<strong>Shared assets work.</strong>')) 'The generated HTML lost its Markdown content.'
+     Assert-Condition (Test-Path -LiteralPath (Join-Path $Directory '_site/public/docfx.min.js')) 'The generated site lost its JavaScript assets.'
+     Invoke-Checked $Executable @('pdf', $configPath, '--warningsAsErrors')
+diff --git a/test/docfx.Tests/BrowserTestServer.cs b/test/docfx.Tests/BrowserTestServer.cs
+index 6f69f80..61dc4bc 100644
+--- a/test/docfx.Tests/BrowserTestServer.cs
++++ b/test/docfx.Tests/BrowserTestServer.cs
+@@ -14,16 +14,16 @@ namespace Docfx.Tests;
+ /// </summary>
+ internal static class BrowserTestServer
+ {
+-    public static async Task RunInBrowserAsync((string path, string root)[] mounts, Func<IPage, string, Task> verify)
++    public static async Task RunInBrowserAsync((string path, string root)[] mounts, Func<IPage, string, Task> verify, string etagPath = null)
+     {
+-        using var server = CreateServer(mounts, "127.0.0.1", out var baseUrl);
++        using var server = CreateServer(mounts, "127.0.0.1", out var baseUrl, etagPath: etagPath);
+         using var playwright = await Playwright.CreateAsync();
+         await using var browser = await playwright.Chromium.LaunchAsync();
+         var page = await browser.NewPageAsync();
+         await verify(page, baseUrl);
+     }
+ 
+-    public static HttpListener CreateServer((string path, string root)[] mounts, string host, out string baseUrl, bool cors = true)
++    public static HttpListener CreateServer((string path, string root)[] mounts, string host, out string baseUrl, bool cors = true, string etagPath = null)
+     {
+         // Reserve an ephemeral port, then release it for HttpListener
+         int port;
+@@ -60,7 +60,7 @@ internal static class BrowserTestServer
+ 
+                 try
+                 {
+-                    HandleRequest(context, mounts, cors);
++                    HandleRequest(context, mounts, cors, etagPath);
+                 }
+                 catch
+                 {
+@@ -79,7 +79,7 @@ internal static class BrowserTestServer
+         return server;
+     }
+ 
+-    private static void HandleRequest(HttpListenerContext context, (string path, string root)[] mounts, bool cors)
++    private static void HandleRequest(HttpListenerContext context, (string path, string root)[] mounts, bool cors, string etagPath)
+     {
+         var absolutePath = context.Request.Url.AbsolutePath;
+         var (path, root) = mounts.First(m => absolutePath.StartsWith(m.path, StringComparison.Ordinal));
+@@ -104,7 +104,7 @@ internal static class BrowserTestServer
+             {
+                 context.Response.AddHeader("Access-Control-Allow-Origin", "*");
+             }
+-            if (Path.GetFileName(file) == "index.json")
++            if (absolutePath == etagPath)
+             {
+                 context.Response.Headers["ETag"] = $"\"{absolutePath}:{File.GetLastWriteTimeUtc(file).Ticks}\"";
+                 context.Response.Headers["Cache-Control"] = "no-store";
+diff --git a/test/docfx.Tests/RtlLanguageTest.cs b/test/docfx.Tests/RtlLanguageTest.cs
+index a14c698..e0bc469 100644
+--- a/test/docfx.Tests/RtlLanguageTest.cs
++++ b/test/docfx.Tests/RtlLanguageTest.cs
+@@ -424,11 +424,48 @@ public class RtlLanguageTest : TestBase
+                 File.WriteAllText(indexPath, index.ToJsonString());
+                 File.SetLastWriteTimeUtc(indexPath, indexedAt);
+                 Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/default/", "cachedword"));
++                Assert.DoesNotContain(console, message => message.Contains("Version mismatch when loading serialised index"));
++
++                // The worker must rebuild the same ETag when the saved DocFX cache format has changed.
++                var lunrVersion = await AgeCachedIndexAsync(page);
++                Assert.True(Version.TryParse(lunrVersion, out _), "The saved index retains Lunr's serialized version.");
++                Assert.Empty(await SearchAsync(page, baseUrl, "/default/", "cachedword"));
+ 
+                 // Loading the language packs raised no error
+                 Assert.DoesNotContain(console, message => message.Contains("Cannot load the search language"));
+                 Assert.DoesNotContain(console, message => message.Contains("TypeError"));
+-            });
++            }, etagPath: "/default/index.json");
++    }
++
++    private static Task<string> AgeCachedIndexAsync(IPage page)
++    {
++        return page.EvaluateAsync<string>("""
++            async () => {
++              const open = indexedDB.open('docfx')
++              const db = await new Promise((resolve, reject) => {
++                open.onsuccess = () => resolve(open.result)
++                open.onerror = () => reject(open.error)
++              })
++              try {
++                const transaction = db.transaction('lunr', 'readwrite')
++                const store = transaction.objectStore('lunr')
++                const lookup = store.get('index')
++                const index = JSON.parse(await new Promise((resolve, reject) => {
++                  lookup.onsuccess = () => resolve(lookup.result)
++                  lookup.onerror = () => reject(lookup.error)
++                }))
++                index.indexVersion--
++                store.put(JSON.stringify(index), 'index')
++                await new Promise((resolve, reject) => {
++                  transaction.oncomplete = resolve
++                  transaction.onabort = () => reject(transaction.error)
++                })
++                return index.version
++              } finally {
++                db.close()
++              }
++            }
++            """);
+     }
+ 
+     private static string Config(string dest, string templates, string globalMetadata)

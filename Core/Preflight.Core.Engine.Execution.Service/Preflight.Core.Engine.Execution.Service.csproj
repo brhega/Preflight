@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="../WorktreeEnvironment.cs" Link="WorktreeEnvironment.cs" />
+    <ProjectReference Include="../Preflight.Core.Engine.Execution.Interface/Preflight.Core.Engine.Execution.Interface.csproj" />
+    <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
+    <PackageReference Include="JsonSchema.Net" />
+  </ItemGroup>
+</Project>

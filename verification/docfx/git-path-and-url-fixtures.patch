@@ -1,0 +1,64 @@
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index 2a8cd6c..09b6b28 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -97,19 +97,20 @@ public class GitUtilityTest : TestBase
+     }
+ 
+     [Theory]
+-    [InlineData("""[remote "origin"]""", "url = https://github.com/example/external-store", "external-store")]
+-    [InlineData("[remote \"upstream\"]\nurl = https://github.com/example/upstream\n[remote \"origin\"] # shared remote", """URL="https://github.com/example/quoted?key=a=b#part" ; shared""", "quoted?key=a=b#part")]
+-    [InlineData("""[remote "team\"docs"]""", "url = https://github.com/example/escaped", "escaped")]
+-    [InlineData("""[remote "origin"] fetch = +refs/heads/*:refs/remotes/origin/*""", "url = https://github.com/example/inline", "inline")]
+-    [InlineData("""[remote "origin"] url="https://github.com/example/inline" """, "", "inline")]
+-    [InlineData("""[remote "origin"]""", """url = https://github.com/example/"mix"ed""", "mixed")]
+-    [InlineData("""[remote "origin"]""", "pushurl = alternate\\\nurl=https://github.com/example/wrong\nurl = https://github.com/example/right", "right")]
+-    [InlineData("""[remote "origin"]""", "url = https://github.com/example/ri\\\nght", "right")]
+-    [InlineData("""[remote "origin"]""", "# comment\\\nurl = https://github.com/example/right", "right")]
+-    [InlineData("""[remote "origin"]""", "pushurl = alternate\\\\\nurl = https://github.com/example/right", "right")]
+-    [InlineData("""[remote "origin"]""", "url = \"\"\n[remote \"upstream\"]\nurl = https://github.com/example/fallback", "fallback")]
+-    [InlineData("[remote \"upstream\"]\nurl=https://github.com/example/fork\n[remote \"origi\\n\"]", "url = https://github.com/example/docs", "docs")]
+-    [InlineData("[remote \"upstream\"]\nurl=https://github.com/example/fork\n[remote \"origi\\\\n\"]", "url = https://github.com/example/docs", "fork")]
++    [InlineData("""[ReMoTe "origin"]""", "url = https://github.com/example/external-store", "https://github.com/example/external-store")]
++    [InlineData("[remote \"upstream\"]\nurl = https://github.com/example/upstream\n[remote \"origin\"] # shared remote", """URL="https://github.com/example/quoted?key=a=b#part" ; shared""", "https://github.com/example/quoted?key=a=b#part")]
++    [InlineData("""[remote "team\"docs"]""", "url = https://github.com/example/escaped", "https://github.com/example/escaped")]
++    [InlineData("""[remote "origin"] fetch = +refs/heads/*:refs/remotes/origin/*""", "url = https://github.com/example/inline", "https://github.com/example/inline")]
++    [InlineData("""[remote "origin"] url="https://github.com/example/inline" """, "", "https://github.com/example/inline")]
++    [InlineData("""[remote "origin"]""", """url = https://github.com/example/"mix"ed""", "https://github.com/example/mixed")]
++    [InlineData("""[remote "origin"]""", "pushurl = alternate\\\nurl=https://github.com/example/wrong\nurl = https://github.com/example/right", "https://github.com/example/right")]
++    [InlineData("""[remote "origin"]""", "url = https://github.com/example/ri\\\nght", "https://github.com/example/right")]
++    [InlineData("""[remote "origin"]""", "# comment\\\nurl = https://github.com/example/right", "https://github.com/example/right")]
++    [InlineData("""[remote "origin"]""", "pushurl = alternate\\\\\nurl = https://github.com/example/right", "https://github.com/example/right")]
++    [InlineData("""[remote "origin"]""", "url = \"\"\n[remote \"upstream\"]\nurl = https://github.com/example/fallback", "https://github.com/example/fallback")]
++    [InlineData("[remote \"upstream\"]\nurl=https://github.com/example/fork\n[remote \"origi\\n\"]", "url = https://github.com/example/docs", "https://github.com/example/docs")]
++    [InlineData("[remote \"upstream\"]\nurl=https://github.com/example/fork\n[remote \"origi\\\\n\"]", "url = https://github.com/example/docs", "https://github.com/example/fork")]
++    [InlineData("""[remote "origin"]""", """url = "C:\\repos\\docs" """, @"C:\repos\docs")]
+     public void ReadsSharedRemoteWithoutLocalObjectStore(string section, string setting, string expected)
+     {
+         var root = GetRandomFolder();
+@@ -118,7 +119,7 @@ public class GitUtilityTest : TestBase
+         CreateFile(".git/config", [section, setting], root);
+         var file = CreateFile("index.md", ["# Home"], root);
+ 
+-        Assert.Equal($"https://github.com/example/{expected}", GitUtility.TryGetFileDetail(file)?.Repo);
++        Assert.Equal(expected, GitUtility.TryGetFileDetail(file)?.Repo);
+     }
+ 
+     private static GitDetail ReadWithLegacyConsole(string file)
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index c24fa3d..dc93b54 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -69,9 +69,10 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+     }
+ 
+     # Build from a linked checkout so the edit link needs both the shared config and the worktree HEAD.
+-    $gitDir = Join-Path $Directory '.git-data/worktrees/site'
++    $gitPath = '.git-data/worktrees/site checkout'
++    $gitDir = Join-Path $Directory $gitPath
+     New-Item -ItemType Directory -Path $gitDir, (Join-Path $Directory '.git-data/objects'), (Join-Path $Directory '.git-data/refs') -Force | Out-Null
+-    Set-Content -LiteralPath (Join-Path $Directory '.git') -Value 'gitdir: .git-data/worktrees/site'
++    Set-Content -LiteralPath (Join-Path $Directory '.git') -Value "gitdir: $gitPath"
+     $sharedConfig = Join-Path $Directory '.git-data/config'
+     $worktreeConfig = Join-Path $gitDir 'config.worktree'
+     Set-Content -LiteralPath (Join-Path $Directory '.git-data/HEAD') -Value 'ref: refs/heads/separate-topic'

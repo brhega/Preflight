@@ -1,0 +1,43 @@
+# MV-04 · Final DocFX release changes
+
+Public release v2.82.0 ends with three consecutive changes. Commit `287ad69` changes how the backend PDF generator handles a page that stops answering. Commit `9ea026a` updates the documented build workflows. Commit `313077c` fixes the frontend search worker when it restores a cached index. The comparison is their complete range from `70cdc59c696a1667b339dc6701f5881bcf2468f5`. [Public comparison](https://github.com/dotnet/docfx/compare/70cdc59c696a1667b339dc6701f5881bcf2468f5...313077c44426d596596696a799f0d672bf347920)
+
+The separate ordinary clone `../Preflight-MV-DocFX-Distribution` used the published production source. Local commit `8dbb836476eaa3299317d2965db994cb16613609` added two Chromium test files' changes from the independently exercised cache fixture. This covers warm and cold loads, cache formats and languages, multiple sites, changed or missing ETags and persisted search results. Removing the default-language restore in the corrective fixture made its Chromium assertion return no result for the expected title. The complete release comparison has nine changed files, 321 insertions and 131 deletions. The local commit's only addition to the public tag is reproducible from the [two-file test patch](docfx-release-cache-tests.patch), SHA-256 `656919C6A03EBB3AE09FAADCD09E176075EC3D8FD72360702D39608D221079C2`.
+
+The complete Windows definition and four independent rules also run against the [linked-worktree fixture](docfx/MV-04.md). The two checks use separate clones and canonical result directories. The release checkout was clean before the run.
+
+```powershell
+../Preflight/verification/docfx/run-windows.cmd --base 70cdc59c696a1667b339dc6701f5881bcf2468f5 --non-interactive
+```
+
+Installed Preflight 1.0.5 started run `d78176a5-d1d0-4e6d-b81c-d5676e32d3e9` with the strict definition. Its canonical location is `%LOCALAPPDATA%\Preflight\Runs\8B6A245C799006F9C2BB5E96\d78176a5-d1d0-4e6d-b81c-d5676e32d3e9`.
+
+## First complete run
+
+Every selected command completed. The full Release build, formatting, both site builds, both installed target frameworks and the published CLI passed. The template test suite passed 35/35. The .NET suite passed 1,457 tests with 13 upstream skips and zero failures in 5m 03.514s. Architecture passed. Correctness, simplification and test quality returned four findings in total. The canonical outcome was Findings and the bare Windows runner returned 1.
+
+The correctness finding was reproducible in Chromium. A page timed out waiting for site readiness but still answered browser requests. The released generator read 800 document headings using successive browser calls within one shared deadline, ran out of time and dropped the article. The real generated PDF contained the healthy second chapter and omitted the first chapter's unique body text. A separate page that waited for print data from a local test server was correctly omitted.
+
+A local correction reads the headings, in document order, in one browser call and records headings only for pages that contribute PDF bytes. Two focused tests use the real DocFX build, headless Chromium and PdfPig to read the generated PDFs. Both require the warning for the specific page's readiness timeout. Both passed after the correction in 14.814s. The original production code failed the responsive 800-heading case with `Article-body-marker` absent from the generated PDF; its separate delayed-print-data case passed. The test server has a four-second response delay and the test bounds PDF generation at 45 seconds.
+
+## Corrected candidate
+
+An independent bounded control gave the slow print eight seconds to complete the local four-second request. The stalled article then appeared in the physical PDF, and the new omission assertion failed with `Article-body-marker` present. Restoring the original source bytes restored the configured deadline. [PDF change and both regression tests](docfx-release-pdf.patch) · SHA-256 `2C5E719CAB0300986F2C8C8AA2A4D125CDA09416111371AE2B55D1AFDCAAD902`.
+
+Clean local revision `1290b9f7f97a021d79aeb16132fb0c502d930290` contains both corrections on the full three-commit public comparison. Run `7a005903-8c54-48e6-b75e-ba55897256f5` used the same base, definition, rules and complete invocation.
+
+Applying the two saved patches to the public tag in an independent Git index produced tree `f9b4672847745c932d5589dcb1b90cf62e2ae8f8`, identical to the candidate. The earlier Findings report opened offline in Chrome with all 24 checks, one stylesheet and 79 links.
+
+The second full run passed all 20 deterministic stages, including 1,459 .NET tests with 13 existing skips, 35 template tests, and a zero-warning Release build. Its four reviewers completed and returned six findings. Two reviewers independently found a saved bookmark to an omitted article. The other findings concerned an all-omitted document's successful exit and coverage of the heading-based contents page and heading-read deadline. The canonical outcome was Findings, exit 1.
+
+The real CLI then reproduced the two navigation and exit defects. In a document with nested items, the first root bookmark was `Article` pointing at the printed healthy chapter. With a single skipped article the CLI returned 0 and wrote no PDF. A stronger assertion also showed the first page falling back to the YAML name `Article` instead of its rendered heading `Article-title`.
+
+The corrected heading extraction used Playwright's supported JSON result type. Four real CLI cases then passed in 32.617 seconds. They verified that a responsive 800-heading article appeared in both the PDF and its contents, the delayed print request dropped only its article, the healthy child bookmark and external URL survived, and a sole omitted article produced an error. The fourth case exercised the independent heading-read deadline. Giving that read eight seconds for a four-second response made its omission assertion fail. Restoring the one-second limit restored the expected behavior.
+
+The YAML contents page also listed an omitted article. The regression read the actual first page and found `Table of ContentsArticleHealthy 2Reference`. Filtering timed-out articles when constructing both bookmark and contents trees corrected it. The complete PDF class passed 25/25. One additional case then enabled a generated contents page for an otherwise empty document. The real CLI returned 0 in that case, while the same document without a contents page correctly failed. The final correction checks for printable content before rendering the generated contents page.
+
+With both contents-page options covered, the full external PDF class passed all 26 tests in 2m 13.668s, with zero skipped. Local commit `2fb9e69604bd797cae4841bb78229573731f9318` was clean at the start of full run `eac1b457-eaf9-4aff-a8ed-587dea4de052`. It uses the original release base, the same complete pipeline and the same four rules. The [navigation and empty-output patch](docfx-release-navigation.patch) has SHA-256 `84CE834FA4AE8791AA967AA7F69BDB24A257CEBD6546989D4C00D71FCC3B1880`. Applying all three saved patches to the public tag in a separate index produced the exact committed tree `84aa2655221f5b5352cc6a638b97f608b3a4f917`.
+
+The third full run's .NET step returned 2. It reported 1,462 passed, 13 upstream skips and one failure in unchanged `ValidateBookmarkTest.TestBasicFeature`. The test registered a process-wide listener and expected five log entries but received six. The released binary did not print the extra entry. The exact same binary passed that assertion three times in isolation (439, 415 and 409 ms), then passed the entire original build-engine test assembly with 217 passes and three project skips in 6.450 seconds. These diagnostics leave the full run's failure intact.
+
+All 24 stages of `eac1b457-eaf9-4aff-a8ed-587dea4de052` finished on the clean target. Nineteen passed. The full outcome was Failed, exit 2, with the build-engine assertion above and seven separate findings from four completed reviewers. Architecture inspected the public library's no-output contract. Correctness identified final contents-page rendering and empty bookmark groups. Simplification identified a redundant nullable cast. Test quality identified coverage gaps for late headings, nested YAML groups and browser page reuse. The four reviewers executed 37, 40, 65 and 56 successful commands. The source fingerprint remained stable and final Git status was clean. Offline Chrome displayed Failed, 24 checks, one stylesheet and 79 links. This run is evidence of real upstream failures, and receives no credit for the clean-run scenario.

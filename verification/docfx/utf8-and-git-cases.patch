@@ -1,0 +1,140 @@
+diff --git a/src/Docfx.Common/Git/GitUtility.cs b/src/Docfx.Common/Git/GitUtility.cs
+index 9ba93d1..70f24ea 100644
+--- a/src/Docfx.Common/Git/GitUtility.cs
++++ b/src/Docfx.Common/Git/GitUtility.cs
+@@ -4,6 +4,7 @@
+ using System.Collections.Concurrent;
+ using System.ComponentModel;
+ using System.Diagnostics;
++using System.Text;
+ using System.Text.RegularExpressions;
+ using Docfx.Plugins;
+ 
+@@ -189,6 +190,7 @@ public static partial class GitUtility
+                 UseShellExecute = false,
+                 CreateNoWindow = true,
+                 RedirectStandardOutput = true,
++                StandardOutputEncoding = Encoding.UTF8,
+                 RedirectStandardError = true,
+                 ArgumentList =
+                 {
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index 8055459..32b463c 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -1,12 +1,16 @@
+ ﻿// Licensed to the .NET Foundation under one or more agreements.
+ // The .NET Foundation licenses this file to you under the MIT license.
+ 
++using System.Text;
+ using Docfx.Common.Git;
+ using Docfx.Tests.Common;
+ using Xunit;
+ 
+ namespace Docfx.Common.Tests;
+ 
++[CollectionDefinition("docfx STA", DisableParallelization = true)]
++public sealed class GitTestCollection { }
++
+ [Collection("docfx STA")]
+ public class GitUtilityTest : TestBase
+ {
+@@ -69,7 +73,8 @@ public class GitUtilityTest : TestBase
+     [InlineData("worktreeConfig = true", "upstream", "shared", "  ")]
+     [InlineData("worktreeConfig = false\nworktreeConfig = true", "upstream", "worktree")]
+     [InlineData("worktreeConfig = true", "upstream", "worktree?name=a=b#tag", "https://github.com/example/worktree?name=a=b#tag")]
+-    public void LinkedWorktreeReadsConfiguredRemotes(string extension, string sharedRemote, string repository, string worktreeUrl = "https://github.com/example/worktree")
++    [InlineData("worktreeConfig = true", "upstream", "Crème-測試", "https://github.com/example/Crème-測試", true)]
++    public void LinkedWorktreeReadsConfiguredRemotes(string extension, string sharedRemote, string repository, string worktreeUrl = "https://github.com/example/worktree", bool legacyConsole = false)
+     {
+         var root = GetRandomFolder();
+         CreateDirectory(".git/objects", root);
+@@ -77,16 +82,31 @@ public class GitUtilityTest : TestBase
+         CreateFile(".git/HEAD", ["ref: refs/heads/main"], root);
+         CreateFile(".git/config", ["[core]", "repositoryformatversion = 1", "bare = false", "[extensions] # worktree settings", extension, $"[remote \"{sharedRemote}\"]",
+             "url = https://github.com/example/shared", $"[remote \"{sharedRemote}\"]", "url = https://github.com/example/second"], root);
+-        CreateFile(".git/worktrees/feature/config.worktree", ["[remote \"origin\"]", $"url=\"{worktreeUrl}\" # worktree remote"], root);
++        CreateFile(".git/worktrees/feature/config.worktree", ["[include]", "path = remote.conf"], root);
++        CreateFile(".git/worktrees/feature/remote.conf", ["[remote \"origin\"]", $"url=\"{worktreeUrl}\" # worktree remote"], root);
+         CreateFile(".git/worktrees/feature/commondir", ["../.."], root);
+         CreateFile(".git/worktrees/feature/HEAD", ["ref: refs/heads/feature"], root);
+         CreateFile("feature/.git", ["gitdir: ../.git/worktrees/feature"], root);
+         var file = CreateFile("feature/docs/index.md", ["# Home"], root);
+ 
+-        var detail = GitUtility.TryGetFileDetail(file);
++        var detail = legacyConsole ? ReadWithLegacyConsole(file) : GitUtility.TryGetFileDetail(file);
+ 
+         Assert.NotNull(detail);
+         Assert.Equal($"https://github.com/example/{repository}", detail.Repo);
+         Assert.Equal("docs/index.md", detail.Path);
+     }
++    private static GitDetail ReadWithLegacyConsole(string file)
++    {
++        var original = Console.OutputEncoding;
++        try
++        {
++            Console.OutputEncoding = CodePagesEncodingProvider.Instance.GetEncoding(437);
++            return GitUtility.TryGetFileDetail(file);
++        }
++        finally
++        {
++            Console.OutputEncoding = original;
++        }
++    }
++
+ }
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index ac8369f..e0b4372 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -74,18 +74,29 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+     New-Item -ItemType Directory -Path $gitDir, (Join-Path $Directory '.git-data/objects'), (Join-Path $Directory '.git-data/refs') -Force | Out-Null
+     Set-Content -LiteralPath (Join-Path $Directory '.git') -Value 'gitdir: .git-data/worktrees/site'
+     $sharedConfig = Join-Path $Directory '.git-data/config'
+-    Set-Content -LiteralPath (Join-Path $gitDir 'config.worktree') -Value '[remote "origin"]', 'url="https://github.com/example/site" # origin'
++    $worktreeConfig = Join-Path $gitDir 'config.worktree'
+     Set-Content -LiteralPath (Join-Path $Directory '.git-data/HEAD') -Value 'ref: refs/heads/main'
+     Set-Content -LiteralPath (Join-Path $gitDir 'commondir') -Value '../..'
+     Set-Content -LiteralPath (Join-Path $gitDir 'HEAD') -Value 'ref: refs/heads/feature/refs/heads/topic'
+ 
+     $globalConfig = Join-Path $Directory 'global.gitconfig'
+     Set-Content -LiteralPath $globalConfig -Value '[remote "origin"]', 'url = https://github.com/example/unrelated'
++    $foreign = Join-Path $Directory 'foreign.git'
++    New-Item -ItemType Directory -Path (Join-Path $foreign 'objects'), (Join-Path $foreign 'refs') -Force | Out-Null
++    Set-Content -LiteralPath (Join-Path $foreign 'HEAD') -Value 'ref: refs/heads/main'
++    Set-Content -LiteralPath (Join-Path $foreign 'config') -Value '[core]', 'bare = true', 'repositoryformatversion = 1', '[remote "origin"]', 'url = https://github.com/example/foreign'
+     foreach ($case in @(
+         @{ Output = '_site-worktree'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site' }
+-        @{ Output = '_site-shared'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'upstream' }
++        @{ Output = '_site-shared'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'upstream'; CommonDirectory = $foreign }
++        @{ Output = '_site-failed-git'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'upstream'; BrokenWorktree = $true }
+         @{ Output = '_site'; WorktreeConfig = 'false'; UseGit = $false; Remote = 'upstream' }
+     )) {
++        if ($case.BrokenWorktree) {
++            Set-Content -LiteralPath $worktreeConfig -Value '[invalid'
++        }
++        else {
++            Set-Content -LiteralPath $worktreeConfig -Value '[remote "origin"]', 'url="https://github.com/example/site" # origin'
++        }
+         $siteConfig.build.output = $case.Output
+         $siteConfig | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath -Encoding utf8
+         Set-Content -LiteralPath $sharedConfig -Value '[core]', 'repositoryformatversion = 1', 'bare = false',
+@@ -97,6 +108,7 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         $trace = Join-Path $Directory "$($case.Output).git-trace"
+         $build.Environment['GIT_TRACE2_EVENT'] = $trace
+         $build.Environment['GIT_CONFIG_GLOBAL'] = $globalConfig
++        if ($case.CommonDirectory) { $build.Environment['GIT_COMMON_DIR'] = $case.CommonDirectory }
+         $build.Environment['GIT_CONFIG'] = $sharedConfig
+         foreach ($arg in @('build', $configPath, '--warningsAsErrors')) { $build.ArgumentList.Add($arg) }
+         foreach ($name in @('DOCFX_SOURCE_BRANCH_NAME', 'DOCFX_SOURCE_REPOSITORY_URL', 'GITHUB_REF_NAME',
+@@ -113,6 +125,10 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         }
+ 
+         Assert-Condition ((Test-Path -LiteralPath $trace) -eq $case.UseGit) "Unexpected Git execution for $($case.Output)."
++        if ($case.BrokenWorktree) {
++            $failed = Get-Content -LiteralPath $trace | ConvertFrom-Json | Where-Object { $_.event -eq 'exit' -and $_.code -ne 0 }
++            Assert-Condition ([bool] $failed) 'Git must fail before DocFX uses the shared configuration.'
++        }
+         $html = Get-Content -LiteralPath (Join-Path $Directory "$($case.Output)/index.html") -Raw
+         $links = [regex]::Matches($html, '<a\b[^>]*\sclass="[^"]*\bedit-link\b[^"]*"[^>]*>')
+         Assert-Condition ($links.Count -eq 1) 'The generated site must have one Edit this page link.'

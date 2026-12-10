@@ -1,0 +1,162 @@
+diff --git a/src/Docfx.App/PdfBuilder.cs b/src/Docfx.App/PdfBuilder.cs
+index 483ea00..10b0f3c 100644
+--- a/src/Docfx.App/PdfBuilder.cs
++++ b/src/Docfx.App/PdfBuilder.cs
+@@ -39,6 +39,8 @@ static class PdfBuilder
+ {
+     private static readonly SearchValues<char> InvalidPathChars = SearchValues.Create(Path.GetInvalidPathChars());
+ 
++    private sealed record BrowserHeading(string TagName, string Id, string Text);
++
+     class HeadingInfo
+     {
+         public string Text { get; init; } = "";
+@@ -310,7 +312,6 @@ static class PdfBuilder
+                 if (!responsive)
+                 {
+                     Logger.LogWarning($"Page does not respond after it timed out loading, and is left out of the PDF: {url}");
+-                    return (null, new List<HeadingInfo>());
+                 }
+                 return (bytes, headings);
+             }
+@@ -354,13 +355,13 @@ static class PdfBuilder
+ 
+             try
+             {
+-                var elements = await page.QuerySelectorAllAsync(selector);
++                var elements = await page.Locator(selector).EvaluateAllAsync<BrowserHeading[]>(
++                    "elements => elements.map(e => ({ TagName: e.tagName, Id: e.id, Text: e.innerText }))");
+                 foreach (var element in elements)
+                 {
+-                    var tagName = await element.EvaluateAsync<string>("e => e.tagName");
+-                    var level = int.Parse(tagName[1].ToString());
+-                    var id = await element.GetAttributeAsync("id") ?? "";
+-                    var text = (await element.InnerTextAsync()).Trim();
++                    var level = element.TagName[1] - '0';
++                    var id = element.Id;
++                    var text = element.Text.Trim();
+ 
+                     // Skip headings without id or text
+                     if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(text))
+@@ -512,18 +513,18 @@ static class PdfBuilder
+             {
+                 lock (pageBytes)
+                     pageBytes[node] = bytes;
+-            }
+-            if (result.headings.Count > 0)
+-            {
+-                lock (pageHeadings)
+-                    pageHeadings[node] = result.headings;
++                if (result.headings.Count > 0)
++                {
++                    lock (pageHeadings)
++                        pageHeadings[node] = result.headings;
++                }
+             }
+             task.Increment(1);
+         });
+ 
+         // Collect headings in document order:
+         // - Page order: preserved by iterating `pages` array (parallel processing loses this)
+-        // - Within-page order: preserved by DOM order from QuerySelectorAllAsync
++        // - Within-page order: preserved by DOM order of the matching headings
+         var allHeadings = pages
+             .Where(p => pageHeadings.ContainsKey(p.node))
+             .SelectMany(p => pageHeadings[p.node])
+diff --git a/test/docfx.Tests/PdfTest.cs b/test/docfx.Tests/PdfTest.cs
+index 9d63fa8..7cf9333 100644
+--- a/test/docfx.Tests/PdfTest.cs
++++ b/test/docfx.Tests/PdfTest.cs
+@@ -34,6 +34,92 @@ public class PdfTest : TestBase
+         await Assert.ThrowsAsync<InvalidOperationException>(() => PdfBuilder.WaitOrGiveUp(Task.FromException<string>(new InvalidOperationException()), TimeSpan.FromSeconds(1), CancellationToken.None));
+     }
+ 
++    [Fact]
++    public async Task PrintsResponsiveArticleAfterReadinessTimeout()
++    {
++        var headings = string.Concat(Enumerable.Range(1, 800).Select(i => $"<h2 id='h{i}'>Section-{i}</h2>"));
++        var (text, _) = await PrintAfterReadinessTimeout(headings);
++        Assert.Contains("Article-body-marker", text);
++        Assert.Contains("Section-800", text);
++    }
++
++    [Fact]
++    public async Task OmitsArticleWaitingForPrintDataAfterReadinessTimeout()
++    {
++        var builder = WebApplication.CreateBuilder();
++        builder.Logging.ClearProviders();
++        builder.WebHost.UseUrls("http://127.0.0.1:0");
++        await using var data = builder.Build();
++        var requests = 0;
++        data.MapGet("/print-data", async (HttpContext context) =>
++        {
++            Interlocked.Increment(ref requests);
++            context.Response.Headers.AccessControlAllowOrigin = "*";
++            await Task.Delay(TimeSpan.FromSeconds(4), context.RequestAborted);
++            return "Print data";
++        });
++        await data.StartAsync(TestContext.Current.CancellationToken);
++        var (text, warnings) = await PrintAfterReadinessTimeout($$"""
++            <script>
++                addEventListener('beforeprint', () => {
++                    const request = new XMLHttpRequest();
++                    request.open('GET', '{{data.Urls.Single()}}/print-data', false);
++                    request.send();
++                });
++            </script>
++            """);
++
++        Assert.True(requests > 0);
++        Assert.DoesNotContain("Article-body-marker", text);
++        Assert.Contains(warnings, message => message.Contains("left out of the PDF") && message.Contains("article.html"));
++    }
++
++    private async Task<(string Text, string[] Warnings)> PrintAfterReadinessTimeout(string articleContent)
++    {
++        var directory = Path.GetFullPath(GetRandomFolder());
++        var config = CreateFile("docfx.json", """
++            {"build":{"content":[{"files":["toc.yml"]}],"resource":[{"files":["*.html"]}],"template":["default"],"dest":"_site"}}
++            """, directory);
++        CreateFile("toc.yml", """
++            pdf: true
++            pdfTocPage: true
++            pdfTocSource: headings
++            pdfTocHeadingDepth: 2
++            items:
++            - name: Article
++              href: article.html
++            - name: Healthy
++              href: healthy.html
++            """, directory);
++        CreateFile("healthy.html", "<article><h1 id='healthy'>Healthy</h1>Healthy-body-marker</article>", directory);
++        CreateFile("article.html", $$"""
++            <style>h2 { font: 8pt sans-serif; margin: 0; }</style><script>window.docfx = {ready: false};</script>
++            <article><h1 id='article'>Article-title</h1>Article-body-marker{{articleContent}}</article>
++            """, directory);
++        await Docset.Build(config);
++
++        var original = Environment.GetEnvironmentVariable("DOCFX_PDF_TIMEOUT");
++        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
++        deadline.CancelAfter(TimeSpan.FromSeconds(45));
++        using var listener = new TestListenerScope();
++        try
++        {
++            Environment.SetEnvironmentVariable("DOCFX_PDF_TIMEOUT", "1000");
++            await PdfBuilder.CreatePdf(Path.Combine(directory, "_site"), deadline.Token);
++        }
++        finally
++        {
++            Environment.SetEnvironmentVariable("DOCFX_PDF_TIMEOUT", original);
++        }
++
++        var warnings = listener.GetItemsByLogLevel(Docfx.Common.LogLevel.Warning).Select(item => item.Message).ToArray();
++        Assert.Contains(warnings, message => message.Contains("Timeout waiting for page to load") && message.Contains("article.html"));
++        using var pdf = PdfDocument.Open(Path.Combine(directory, "_site", "toc.pdf"));
++        var text = string.Join("\n", pdf.GetPages().Select(p => p.Text));
++        Assert.Contains("Healthy-body-marker", text);
++        return (text, warnings);
++    }
++
+     [Theory]
+     [InlineData(null, null)]
+     [InlineData(false, false)]

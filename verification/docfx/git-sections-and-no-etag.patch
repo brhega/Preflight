@@ -1,0 +1,157 @@
+diff --git a/src/Docfx.Common/Git/GitUtility.cs b/src/Docfx.Common/Git/GitUtility.cs
+index 65f9338..4e27cee 100644
+--- a/src/Docfx.Common/Git/GitUtility.cs
++++ b/src/Docfx.Common/Git/GitUtility.cs
+@@ -255,11 +255,13 @@ public static partial class GitUtility
+                 var line = text.Trim();
+                 if (line.StartsWith('['))
+                 {
+-                    key = RemoteRegex().Match(line).Groups[1].Value;
++                    var section = RemoteRegex().Match(line);
++                    key = section.Groups[1].Value;
++                    line = line[section.Length..].TrimStart();
+                 }
+-                else if (key.Length > 0 && RemoteUrlRegex().Match(line) is { Success: true } url)
++                if (key.Length > 0)
+                 {
+-                    var value = url.Groups["url"].Value;
++                    var value = RemoteUrlRegex().Match(line).Groups["url"].Value;
+                     if (!string.IsNullOrWhiteSpace(value))
+                         remotes.Add((key, value));
+                 }
+@@ -267,7 +269,7 @@ public static partial class GitUtility
+             return remotes;
+         }
+     }
+-    [GeneratedRegex("""^\[remote\s+"([^"]+)"\s*\]\s*(?:[#;].*)?$""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
++    [GeneratedRegex("""^\[remote\s+"((?:\\.|[^"\\])+)"\s*\]""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+     private static partial Regex RemoteRegex();
+ 
+     [GeneratedRegex("""^url\s*=\s*(?:"(?<url>[^"]*)"|(?<url>[^"#;]*?))\s*(?:[#;].*)?$""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index 188c1d3..dd7d72e 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -97,14 +97,17 @@ public class GitUtilityTest : TestBase
+     }
+ 
+     [Theory]
+-    [InlineData("url = https://github.com/example/external-store", "external-store")]
+-    [InlineData("URL=\"https://github.com/example/quoted?key=a=b#part\" ; shared", "quoted?key=a=b#part")]
+-    public void ReadsSharedRemoteWithoutLocalObjectStore(string url, string expected)
++    [InlineData("""[remote "origin"]""", "url = https://github.com/example/external-store", "external-store")]
++    [InlineData("[remote \"upstream\"]\nurl = https://github.com/example/upstream\n[remote \"origin\"] # shared remote", """URL="https://github.com/example/quoted?key=a=b#part" ; shared""", "quoted?key=a=b#part")]
++    [InlineData("""[remote "team\"docs"]""", "url = https://github.com/example/escaped", "escaped")]
++    [InlineData("""[remote "origin"] fetch = +refs/heads/*:refs/remotes/origin/*""", "url = https://github.com/example/inline", "inline")]
++    [InlineData("""[remote "origin"] url="https://github.com/example/inline" """, "", "inline")]
++    public void ReadsSharedRemoteWithoutLocalObjectStore(string section, string setting, string expected)
+     {
+         var root = GetRandomFolder();
+         CreateDirectory(".git/refs", root);
+         CreateFile(".git/HEAD", ["ref: refs/heads/main"], root);
+-        CreateFile(".git/config", ["[remote \"origin\"] # shared remote", url], root);
++        CreateFile(".git/config", [section, setting], root);
+         var file = CreateFile("index.md", ["# Home"], root);
+ 
+         Assert.Equal($"https://github.com/example/{expected}", GitUtility.TryGetFileDetail(file)?.Repo);
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index f7fecef..860d5ab 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -60,7 +60,6 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+ 
+     [IO.File]::WriteAllText((Join-Path $Directory 'index.md'), "# Packaged templates`n`n**Shared assets work.**")
+     [IO.File]::WriteAllText((Join-Path $Directory 'toc.yml'), "- name: Home`n  href: index.md")
+-    $configPath = Join-Path $Directory 'docfx.json'
+     $siteConfig = @{
+         build = @{
+             content = @(@{ files = @('index.md', 'toc.yml') })
+@@ -81,11 +80,14 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+ 
+     $globalConfig = Join-Path $Directory 'global.gitconfig'
+     Set-Content -LiteralPath $globalConfig -Value '[remote "origin"]', 'url = https://github.com/example/unrelated'
+-    $foreign = Join-Path $Directory 'foreign.git'
++    $ordinary = Join-Path $Directory 'ordinary'
++    $foreign = Join-Path $ordinary '.git'
+     New-Item -ItemType Directory -Path (Join-Path $foreign 'objects'), (Join-Path $foreign 'refs') -Force | Out-Null
+     Set-Content -LiteralPath (Join-Path $foreign 'HEAD') -Value 'ref: refs/heads/main'
+-    Set-Content -LiteralPath (Join-Path $foreign 'config') -Value '[core]', 'bare = true', 'repositoryformatversion = 1', '[remote "origin"]', 'url = https://github.com/example/foreign'
++    Set-Content -LiteralPath (Join-Path $foreign 'config') -Value '[core]', 'bare = false', 'repositoryformatversion = 1', '[remote "origin"]', 'url = https://github.com/example/foreign'
++    Copy-Item -LiteralPath (Join-Path $Directory 'index.md'), (Join-Path $Directory 'toc.yml') -Destination $ordinary
+     foreach ($case in @(
++        @{ Output = '_site-ordinary'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'foreign'; OrdinaryCheckout = $ordinary; Branch = 'main' }
+         @{ Output = '_site-worktree'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site' }
+         @{ Output = '_site-shared'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'upstream'; CommonDirectory = $foreign }
+         @{ Output = '_site-failed-git'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'upstream'; BrokenWorktree = $true }
+@@ -97,6 +99,8 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         else {
+             Set-Content -LiteralPath $worktreeConfig -Value '[remote "origin"]', 'url="https://github.com/example/site" # origin'
+         }
++        $siteDirectory = $case.OrdinaryCheckout ?? $Directory
++        $configPath = Join-Path $siteDirectory 'docfx.json'
+         $siteConfig.build.output = $case.Output
+         $siteConfig | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath -Encoding utf8
+         Set-Content -LiteralPath $sharedConfig -Value '[core]', 'repositoryformatversion = 1', 'bare = false',
+@@ -118,22 +122,23 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         $process = [Diagnostics.Process]::Start($build)
+         try {
+             $process.WaitForExit()
+-            Assert-Condition ($process.ExitCode -eq 0) "Building the linked site failed with exit code $($process.ExitCode)."
++            Assert-Condition ($process.ExitCode -eq 0) "Building $($case.Output) failed with exit code $($process.ExitCode)."
+         }
+         finally {
+             $process.Dispose()
+         }
+ 
+-        Assert-Condition ((Test-Path -LiteralPath $trace) -eq $case.UseGit) "Unexpected Git execution for $($case.Output)."
++        Assert-Condition ((Test-Path -LiteralPath $trace) -eq ($case.UseGit -and !$case.OrdinaryCheckout)) "Unexpected Git execution for $($case.Output)."
+         if ($case.BrokenWorktree) {
+             $failed = Get-Content -LiteralPath $trace | ConvertFrom-Json | Where-Object { $_.event -eq 'exit' -and $_.code -ne 0 }
+             Assert-Condition ([bool] $failed) 'Git must fail before DocFX uses the shared configuration.'
+         }
+-        $html = Get-Content -LiteralPath (Join-Path $Directory "$($case.Output)/index.html") -Raw
++        $html = Get-Content -LiteralPath (Join-Path $siteDirectory "$($case.Output)/index.html") -Raw
+         $links = [regex]::Matches($html, '<a\b[^>]*\sclass="[^"]*\bedit-link\b[^"]*"[^>]*>')
+         Assert-Condition ($links.Count -eq 1) 'The generated site must have one Edit this page link.'
+         $href = [regex]::Match($links[0].Value, '\shref="([^"]*)"').Groups[1].Value
+-        $expected = "https://github.com/example/$($case.Remote)/blob/feature/refs/heads/topic/index.md/#L1"
++        $branch = $case.Branch ?? 'feature/refs/heads/topic'
++        $expected = "https://github.com/example/$($case.Remote)/blob/$branch/index.md/#L1"
+         Assert-Condition ($href -ceq $expected) "Unexpected edit link for $($case.Output): $href"
+     }
+     Assert-Condition ($html.Contains('<strong>Shared assets work.</strong>')) 'The generated HTML lost its Markdown content.'
+diff --git a/test/docfx.Tests/RtlLanguageTest.cs b/test/docfx.Tests/RtlLanguageTest.cs
+index 12aa67f..9b52948 100644
+--- a/test/docfx.Tests/RtlLanguageTest.cs
++++ b/test/docfx.Tests/RtlLanguageTest.cs
+@@ -357,11 +357,10 @@ public class RtlLanguageTest : TestBase
+             - name: ספרים
+               href: he.md
+             """, directory);
+-        CreateFile("fa.md", "---\nuid: fa\n---\n\n# شروع به کار\n\nبرای نصب docfx دستور زیر را اجرا کنید. برنامه‌نویسی، Console.WriteLine", directory);
+         CreateFile("ar.md", "---\nuid: ar\n---\n\n# الكتاب\n\nالكتاب المدرسي", directory);
+         CreateFile("he.md", "---\nuid: he\n---\n\n# ספרים\n\nהספר והספרים בספרייה", directory);
+ 
+-        // The sites differ in the lunr languages of their main.js only
++        // The multi-language site has one unique search term.
+         (string name, string? template, string? languages)[] sites =
+         [
+             ("default", null, null),
+@@ -371,6 +370,8 @@ public class RtlLanguageTest : TestBase
+         ];
+         foreach (var (name, template, languages) in sites)
+         {
++            var keyword = name == "all" ? " allsiteword" : "";
++            CreateFile("fa.md", "---\nuid: fa\n---\n\n# شروع به کار\n\nبرای نصب docfx دستور زیر را اجرا کنید. برنامه‌نویسی، Console.WriteLine" + keyword, directory);
+             CreateFile($"docfx-{name}.json", Config($"_site-{name}", $$"""[ "default", "modern"{{(template is null ? "" : $", \"{template}\"")}} ]""", """{ "_enableSearch": true }"""), directory);
+             if (template is not null)
+             {
+@@ -408,7 +409,7 @@ public class RtlLanguageTest : TestBase
+                 // The Arabic pack keeps working once the Hebrew pack is loaded too
+                 Assert.Equal(new[] { "الكتاب" }, await SearchAsync(page, baseUrl, "/all/", "كتاب"));
+                 Assert.Equal(new[] { "ספרים" }, await SearchAsync(page, baseUrl, "/all/", "ספרים"));
+-                Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/all/", "docfx"));
++                Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/all/", "allsiteword"));
+ 
+                 // A fresh worker must restore the Arabic stemmer and the saved index for the same ETag.
+                 var indexPath = Path.Combine(directory, "_site-ar", "index.json");

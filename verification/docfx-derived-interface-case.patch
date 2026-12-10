@@ -1,0 +1,18 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+index b158fef..c85ad2f 100644
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -17,11 +17,11 @@ public class SetDerivedClassTest
+             Members =
+             [
+                 new() { Name = "N.IConverter`1", Type = MemberType.Interface },
+-                new() { Name = "N.IOther", Type = MemberType.Interface },
++                new() { Name = "N.iconverter`1", Type = MemberType.Interface },
+                 new() { Name = "N.c", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 new() { Name = "N.E", Type = MemberType.Class, Implements = ["N.IConverter{System.String}"] },
+                 new() { Name = "N.D", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+-                new() { Name = "N.C", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}", "N.IConverter{System.String}", "N.IOther"] },
++                new() { Name = "N.C", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}", "N.IConverter{System.String}", "N.iconverter`1"] },
+             ],
+         };
+         var context = new ResolverContext

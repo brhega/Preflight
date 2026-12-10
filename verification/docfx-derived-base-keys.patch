@@ -1,0 +1,67 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -25,11 +25,13 @@
+                 new() { Name = "N.IConverter`1", Type = MemberType.Interface },
+                 new() { Name = "N.iconverter`1", Type = MemberType.Interface },
+                 new() { Name = "N.ITrailing", Type = MemberType.Interface },
++                new() { Name = "N.IConverter\u034F`1", Type = MemberType.Interface },
+                 new() { Name = "N.c", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 new() { Name = "N.E", Type = MemberType.Class, Implements = ["N.IConverter{System.String}"] },
+                 new() { Name = "N.D", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 implementingType,
+                 new() { Name = "N.C\u034F", Type = implementerType, Implements = ["N.IConverter{System.Int32}"] },
++                new() { Name = "N.G", Type = MemberType.Class, Implements = ["N.IConverter\u034F{System.Int32}"] },
+             ],
+         };
+         var context = new ResolverContext
+@@ -38,6 +40,7 @@
+             {
+                 ["N.IConverter{System.Int32}"] = new() { Definition = "N.IConverter`1" },
+                 ["N.IConverter{System.String}"] = new() { Definition = "N.IConverter`1" },
++                ["N.IConverter\u034F{System.Int32}"] = new() { Definition = "N.IConverter\u034F`1" },
+                 ["N.ITrailing"] = new(),
+             },
+         };
+@@ -50,6 +53,7 @@
+         implementers.Where(name => name != "N.C\u034F").Should().Equal(expected);
+         model.Members[1].DerivedClasses.Should().Equal("N.C");
+         model.Members[2].DerivedClasses.Should().Equal("N.C");
++        model.Members[3].DerivedClasses.Should().Equal("N.G");
+         implementingType.Implements.Should().Equal(interfaces);
+     }
+ 
+@@ -161,12 +165,15 @@
+             [
+                 new() { Name = "N.B`1", Type = MemberType.Class },
+                 new() { Name = "N.b`1", Type = MemberType.Class },
++                new() { Name = "N.B\u034F`1", Type = MemberType.Class },
+                 new() { Name = "N.Z", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.a", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.String}"] },
+                 new() { Name = "N.A", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.A\u034F", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.Å", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
++                new() { Name = "N.É", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.Other", Type = MemberType.Class, Inheritance = ["System.Object", "N.b{System.Int32}"] },
++                new() { Name = "N.MarkedBaseChild", Type = MemberType.Class, Inheritance = ["System.Object", "N.B\u034F{System.Int32}"] },
+             ],
+         };
+         var context = new ResolverContext
+@@ -176,6 +183,7 @@
+                 ["N.B{System.Int32}"] = new() { Definition = "N.B`1" },
+                 ["N.B{System.String}"] = new() { Definition = "N.B`1" },
+                 ["N.b{System.Int32}"] = new() { Definition = "N.b`1" },
++                ["N.B\u034F{System.Int32}"] = new() { Definition = "N.B\u034F`1" },
+             },
+         };
+ 
+@@ -193,7 +201,8 @@
+         var subclasses = model.Members[0].DerivedClasses;
+         subclasses.Should().ContainSingle(name => name == "N.A\u034F");
+         subclasses.Select(name => name == "N.A\u034F" ? "N.A" : name).Should()
+-            .Equal("N.a", "N.A", "N.A", "N.Z", "N.Å");
++            .Equal("N.a", "N.A", "N.A", "N.É", "N.Z", "N.Å");
+         model.Members[1].DerivedClasses.Should().Equal("N.Other");
++        model.Members[2].DerivedClasses.Should().Equal("N.MarkedBaseChild");
+     }
+ }

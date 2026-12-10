@@ -1,0 +1,66 @@
+diff --git a/test/Docfx.Dotnet.Tests/Docfx.Dotnet.Tests.csproj b/test/Docfx.Dotnet.Tests/Docfx.Dotnet.Tests.csproj
+--- a/test/Docfx.Dotnet.Tests/Docfx.Dotnet.Tests.csproj
++++ b/test/Docfx.Dotnet.Tests/Docfx.Dotnet.Tests.csproj
+@@ -1,12 +1,8 @@
+ <Project Sdk="Microsoft.NET.Sdk">
+   <PropertyGroup>
+     <OutputType>Exe</OutputType>
++    <InvariantGlobalization>false</InvariantGlobalization>
+   </PropertyGroup>
+ 
+-  <PropertyGroup>
+-    <!-- Use following setting when running tests without Globalization Invariant Mode. -->
+-    <!--<InvariantGlobalization>false</InvariantGlobalization>-->
+-  </PropertyGroup>
+-
+   <ItemGroup>
+     <None Include="TestDataReferences\**" CopyToOutputDirectory="PreserveNewest" />
+diff --git a/test/Docfx.Dotnet.Tests/DotnetApiCatalogTest.cs b/test/Docfx.Dotnet.Tests/DotnetApiCatalogTest.cs
+--- a/test/Docfx.Dotnet.Tests/DotnetApiCatalogTest.cs
++++ b/test/Docfx.Dotnet.Tests/DotnetApiCatalogTest.cs
+@@ -117,6 +117,12 @@
+         var page = YamlUtility.Deserialize<PageViewModel>(Path.Combine(_outputFolder, "Sample.I-1.yml"));
+         var item = Assert.Single(page.Items, item => item.Uid == "Sample.I`1");
+         Assert.Equal(new[] { "Sample.C", "Sample.D" }, item.DerivedClasses);
++
++        var implementingPage = YamlUtility.Deserialize<PageViewModel>(Path.Combine(_outputFolder, "Sample.C.yml"));
++        var implementingType = Assert.Single(implementingPage.Items, item => item.Uid == "Sample.C");
++        Assert.Equal(
++            new[] { "Sample.I{System.Int32}", "Sample.I{System.String}", "Sample.ITag" }.Order(StringComparer.Ordinal),
++            implementingType.Implements.Order(StringComparer.Ordinal));
+     }
+ 
+     private string CreateExcludeAllFilter() => CreateFile("filterConfig.yml",
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -1,6 +1,7 @@
+ // Licensed to the .NET Foundation under one or more agreements.
+ // The .NET Foundation licenses this file to you under the MIT license.
+ 
++using System.Globalization;
+ using AwesomeAssertions;
+ using Docfx.DataContracts.ManagedReference;
+ using Xunit;
+@@ -167,10 +168,17 @@
+             },
+         };
+ 
+-        new SetDerivedClass().Run(model, context);
++        var previousCulture = CultureInfo.CurrentCulture;
++        try
++        {
++            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
++            new SetDerivedClass().Run(model, context);
++        }
++        finally
++        {
++            CultureInfo.CurrentCulture = previousCulture;
++        }
+ 
+-        string[] expected = ["N.A", "N.Z", "N.a"];
+-        Array.Sort(expected);
+-        model.Members[0].DerivedClasses.Should().Equal(expected);
++        model.Members[0].DerivedClasses.Should().Equal("N.a", "N.A", "N.Z");
+         model.Members[1].DerivedClasses.Should().Equal("N.Other");
+     }

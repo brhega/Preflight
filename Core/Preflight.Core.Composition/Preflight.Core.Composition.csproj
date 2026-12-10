@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Preflight.Core.Manager.Pipeline.Service/Preflight.Core.Manager.Pipeline.Service.csproj" />
+    <ProjectReference Include="../Preflight.Core.Engine.Execution.Service/Preflight.Core.Engine.Execution.Service.csproj" />
+    <ProjectReference Include="../Preflight.Core.Access.Source.Service/Preflight.Core.Access.Source.Service.csproj" />
+    <ProjectReference Include="../Preflight.Core.Access.Pipeline.Service/Preflight.Core.Access.Pipeline.Service.csproj" />
+    <ProjectReference Include="../Preflight.Core.Access.Run.Service/Preflight.Core.Access.Run.Service.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+</Project>

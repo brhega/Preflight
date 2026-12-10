@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/Core/">
+    <Project Path="Core/Preflight.Core.Access.Pipeline.Interface/Preflight.Core.Access.Pipeline.Interface.csproj" />
+    <Project Path="Core/Preflight.Core.Access.Source.Interface/Preflight.Core.Access.Source.Interface.csproj" />
+    <Project Path="Core/Preflight.Core.Access.Run.Interface/Preflight.Core.Access.Run.Interface.csproj" />
+    <Project Path="Core/Preflight.Core.Engine.Execution.Interface/Preflight.Core.Engine.Execution.Interface.csproj" />
+    <Project Path="Core/Preflight.Core.Manager.Pipeline.Interface/Preflight.Core.Manager.Pipeline.Interface.csproj" />
+    <Project Path="Core/Preflight.Core.Access.Pipeline.Service/Preflight.Core.Access.Pipeline.Service.csproj" />
+    <Project Path="Core/Preflight.Core.Access.Source.Service/Preflight.Core.Access.Source.Service.csproj" />
+    <Project Path="Core/Preflight.Core.Access.Run.Service/Preflight.Core.Access.Run.Service.csproj" />
+    <Project Path="Core/Preflight.Core.Engine.Execution.Service/Preflight.Core.Engine.Execution.Service.csproj" />
+    <Project Path="Core/Preflight.Core.Manager.Pipeline.Service/Preflight.Core.Manager.Pipeline.Service.csproj" />
+    <Project Path="Core/Preflight.Core.Composition/Preflight.Core.Composition.csproj" />
+  </Folder>
+  <Folder Name="/CLI/">
+    <Project Path="CLI/Preflight.Cli/Preflight.Cli.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Tests/Preflight.Core.UnitTests/Preflight.Core.UnitTests.csproj" />
+    <Project Path="Tests/Preflight.Core.IntegrationTests/Preflight.Core.IntegrationTests.csproj" />
+    <Project Path="Tests/Preflight.Cli.UnitTests/Preflight.Cli.UnitTests.csproj" />
+  </Folder>
+</Solution>

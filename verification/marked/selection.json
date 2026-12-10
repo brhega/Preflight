@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "name": "Marked developer selection",
+  "base": "HEAD~1",
+  "steps": [
+    {
+      "id": "setup",
+      "name": "Install locked dependencies",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "ci"
+      ],
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "build",
+      "name": "Build distribution",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "run",
+        "build"
+      ],
+      "requires": [
+        "setup"
+      ],
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "tests",
+      "name": "Run full Marked suite",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "test"
+      ],
+      "requires": [
+        "build"
+      ],
+      "onFailure": "continue",
+      "include": [
+        "src/**",
+        "test/**",
+        "package*.json",
+        "*.config.js",
+        "tsconfig*.json"
+      ]
+    },
+    {
+      "id": "lint",
+      "name": "Lint renderer changes",
+      "type": "deterministic",
+      "executable": "cmd.exe",
+      "arguments": [
+        "/d",
+        "/c",
+        "npm",
+        "run",
+        "test:lint"
+      ],
+      "include": [
+        "src/Renderer.ts"
+      ],
+      "requires": [
+        "setup"
+      ]
+    }
+  ]
+}

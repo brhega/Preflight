@@ -1,0 +1,26 @@
+diff --git a/src/Renderer.ts b/src/Renderer.ts
+index 76b058c5..27dfed85 100644
+--- a/src/Renderer.ts
++++ b/src/Renderer.ts
+@@ -108,8 +108,7 @@ export class _Renderer<ParserOutput = string, RendererOutput = string> {
+   }
+ 
+   list(token: Tokens.List): RendererOutput {
+-    const ordered = token.ordered;
+-    const start = token.start;
++    const { ordered, start } = token;
+ 
+     let body = '';
+     for (let j = 0; j < token.items.length; j++) {
+diff --git a/test/unit/Parser.test.js b/test/unit/Parser.test.js
+index 3bfdf238..28f3b0e4 100644
+--- a/test/unit/Parser.test.js
++++ b/test/unit/Parser.test.js
+@@ -21,6 +21,7 @@ describe('Parser', () => {
+     const parser = new Parser();
+     const tokens = Lexer.lexInline('`&amp;`\\&');
+     assert.strictEqual(parser.parseInline(tokens, parser.textRenderer), '&amp;&');
++    assert.strictEqual(parser.parseInline(Lexer.lexInline('**&amp;**'), parser.textRenderer), '&amp;');
+   });
+ 
+   it('binds this parser when parseInline receives a fresh renderer instance', () => {

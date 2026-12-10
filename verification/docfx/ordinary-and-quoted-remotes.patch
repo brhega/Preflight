@@ -1,0 +1,115 @@
+diff --git a/src/Docfx.Common/Git/GitUtility.cs b/src/Docfx.Common/Git/GitUtility.cs
+index 70f24ea..65f9338 100644
+--- a/src/Docfx.Common/Git/GitUtility.cs
++++ b/src/Docfx.Common/Git/GitUtility.cs
+@@ -147,7 +147,7 @@ public static partial class GitUtility
+ 
+         static Repo? GetRepoInfoCore(string directory, string gitRoot)
+         {
+-            var remoteUrls = ReadGitRemotes(directory, gitRoot) ?? ReadSharedRemotes(gitRoot).ToList();
++            var remoteUrls = ReadRemotes(directory, gitRoot);
+             var url = remoteUrls.FirstOrDefault(r => r.key == "origin").value ?? remoteUrls.FirstOrDefault().value;
+             if (string.IsNullOrEmpty(url))
+                 return null;
+@@ -232,13 +232,22 @@ public static partial class GitUtility
+             }
+         }
+ 
+-        static IEnumerable<(string key, string value)> ReadSharedRemotes(string gitRoot)
++        static List<(string key, string value)> ReadRemotes(string directory, string gitRoot)
+         {
+             var commonDirFile = Path.Combine(gitRoot, "commondir");
+-            var commonDir = File.Exists(commonDirFile) ? Path.Combine(gitRoot, File.ReadAllText(commonDirFile).TrimEnd('\r', '\n')) : gitRoot;
+-            var configPath = Path.Combine(commonDir, "config");
++            if (File.Exists(commonDirFile))
++            {
++                var worktreeRemotes = ReadGitRemotes(directory, gitRoot);
++                if (worktreeRemotes != null)
++                    return worktreeRemotes;
++
++                gitRoot = Path.Combine(gitRoot, File.ReadAllText(commonDirFile).TrimEnd('\r', '\n'));
++            }
++
++            var remotes = new List<(string key, string value)>();
++            var configPath = Path.Combine(gitRoot, "config");
+             if (!File.Exists(configPath))
+-                yield break;
++                return remotes;
+ 
+             var key = "";
+             foreach (var text in File.ReadLines(configPath))
+@@ -246,19 +255,24 @@ public static partial class GitUtility
+                 var line = text.Trim();
+                 if (line.StartsWith('['))
+                 {
+-                    var remote = RemoteRegex().Replace(line, "$1");
+-                    key = remote != line ? remote : "";
++                    key = RemoteRegex().Match(line).Groups[1].Value;
+                 }
+-                else if (line.StartsWith("url = ") && !string.IsNullOrEmpty(key))
++                else if (key.Length > 0 && RemoteUrlRegex().Match(line) is { Success: true } url)
+                 {
+-                    yield return (key, line["url = ".Length..].Trim());
++                    var value = url.Groups["url"].Value;
++                    if (!string.IsNullOrWhiteSpace(value))
++                        remotes.Add((key, value));
+                 }
+             }
++            return remotes;
+         }
+     }
+-    [GeneratedRegex(@"\[remote\s+\""(.+)?\""\]")]
++    [GeneratedRegex("""^\[remote\s+"([^"]+)"\s*\]\s*(?:[#;].*)?$""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+     private static partial Regex RemoteRegex();
+ 
++    [GeneratedRegex("""^url\s*=\s*(?:"(?<url>[^"]*)"|(?<url>[^"#;]*?))\s*(?:[#;].*)?$""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
++    private static partial Regex RemoteUrlRegex();
++
+     /// <summary>
+     /// Rewrite path if `DOCFX_SOURCE_REPOSITORY_URL` environment variable is specified.
+     /// </summary>
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index 32b463c..188c1d3 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -95,6 +95,21 @@ public class GitUtilityTest : TestBase
+         Assert.Equal($"https://github.com/example/{repository}", detail.Repo);
+         Assert.Equal("docs/index.md", detail.Path);
+     }
++
++    [Theory]
++    [InlineData("url = https://github.com/example/external-store", "external-store")]
++    [InlineData("URL=\"https://github.com/example/quoted?key=a=b#part\" ; shared", "quoted?key=a=b#part")]
++    public void ReadsSharedRemoteWithoutLocalObjectStore(string url, string expected)
++    {
++        var root = GetRandomFolder();
++        CreateDirectory(".git/refs", root);
++        CreateFile(".git/HEAD", ["ref: refs/heads/main"], root);
++        CreateFile(".git/config", ["[remote \"origin\"] # shared remote", url], root);
++        var file = CreateFile("index.md", ["# Home"], root);
++
++        Assert.Equal($"https://github.com/example/{expected}", GitUtility.TryGetFileDetail(file)?.Repo);
++    }
++
+     private static GitDetail ReadWithLegacyConsole(string file)
+     {
+         var original = Console.OutputEncoding;
+@@ -108,5 +123,4 @@ public class GitUtilityTest : TestBase
+             Console.OutputEncoding = original;
+         }
+     }
+-
+ }
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index e0b4372..f7fecef 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -100,7 +100,7 @@ function Test-Tool([string] $Executable, [string] $Directory) {
+         $siteConfig.build.output = $case.Output
+         $siteConfig | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath -Encoding utf8
+         Set-Content -LiteralPath $sharedConfig -Value '[core]', 'repositoryformatversion = 1', 'bare = false',
+-            '[extensions] # worktree settings', "worktreeConfig = $($case.WorktreeConfig)", '[remote "upstream"]', 'url = https://github.com/example/upstream'
++            '[extensions] # worktree settings', "worktreeConfig = $($case.WorktreeConfig)", '[remote "upstream"]', 'url="https://github.com/example/upstream"'
+ 
+         $build = [Diagnostics.ProcessStartInfo]::new($Executable)
+         $build.UseShellExecute = $false

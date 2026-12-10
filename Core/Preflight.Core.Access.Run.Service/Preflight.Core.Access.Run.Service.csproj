@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Preflight.Core.Access.Run.Interface/Preflight.Core.Access.Run.Interface.csproj" />
+  </ItemGroup>
+</Project>

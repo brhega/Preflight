@@ -1,0 +1,30 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+index 5d2b826..185fb18 100644
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -12,14 +12,14 @@ public class SetDerivedClassTest
+     [Fact]
+     public void ATypeImplementingAnInterfaceTwiceIsListedOnceAsDerived()
+     {
+-        // `class C : IConverter<int>, IConverter<string>`, resolved twice, as two metadata items of one run are
+         MetadataModel Model() => new()
+         {
+             Members =
+             [
+                 new() { Name = "N.IConverter`1", Type = MemberType.Interface },
++                new() { Name = "N.IOther", Type = MemberType.Interface },
+                 new() { Name = "N.D", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+-                new() { Name = "N.C", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}", "N.IConverter{System.String}"] },
++                new() { Name = "N.C", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}", "N.IConverter{System.String}", "N.IOther"] },
+             ],
+         };
+         var context = new ResolverContext
+@@ -39,6 +39,8 @@ public class SetDerivedClassTest
+ 
+         first.Members[0].DerivedClasses.Should().Equal("N.C", "N.D");
+         second.Members[0].DerivedClasses.Should().Equal("N.C", "N.D");
++        first.Members[1].DerivedClasses.Should().Equal("N.C");
++        second.Members[1].DerivedClasses.Should().Equal("N.C");
+     }
+ 
+     [Fact]

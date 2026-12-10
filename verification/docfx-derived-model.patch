@@ -1,0 +1,131 @@
+diff --git a/src/Docfx.Dotnet/ManagedReference/Resolvers/SetDerivedClass.cs b/src/Docfx.Dotnet/ManagedReference/Resolvers/SetDerivedClass.cs
+index f9dc69a..7a83739 100644
+--- a/src/Docfx.Dotnet/ManagedReference/Resolvers/SetDerivedClass.cs
++++ b/src/Docfx.Dotnet/ManagedReference/Resolvers/SetDerivedClass.cs
+@@ -8,20 +8,18 @@ namespace Docfx.Dotnet;
+ 
+ internal class SetDerivedClass : IResolverPipeline
+ {
+-    // A set: a type that implements an interface twice, as `IConverter<int>` and `IConverter<string>`, derives from it once.
+-    private readonly Dictionary<string, HashSet<string>> _derivedClassMapping = [];
+-
+     public void Run(MetadataModel yaml, ResolverContext context)
+     {
+         if (yaml.Members is { Count: > 0 })
+         {
+-            UpdateDerivedClassMapping(yaml.Members, context.References);
+-            AppendDerivedClass(yaml.Members);
++            var derivedClassMapping = GetDerivedClassMapping(yaml.Members, context.References);
++            AppendDerivedClass(yaml.Members, derivedClassMapping);
+         }
+     }
+ 
+-    private void UpdateDerivedClassMapping(List<MetadataItem> items, Dictionary<string, ReferenceItem> reference)
++    private static Dictionary<string, HashSet<string>> GetDerivedClassMapping(List<MetadataItem> items, Dictionary<string, ReferenceItem> reference)
+     {
++        var derivedClassMapping = new Dictionary<string, HashSet<string>>();
+         foreach (var item in items ?? Enumerable.Empty<MetadataItem>())
+         {
+             // Handle class inheritance
+@@ -38,7 +36,7 @@ internal class SetDerivedClass : IResolverPipeline
+                 // ignore System.Object's derived class
+                 if (superClass != "System.Object")
+                 {
+-                    ref var derivedClasses = ref CollectionsMarshal.GetValueRefOrAddDefault(_derivedClassMapping, superClass, out var exists);
++                    ref var derivedClasses = ref CollectionsMarshal.GetValueRefOrAddDefault(derivedClassMapping, superClass, out var exists);
+                     if (exists)
+                         derivedClasses.Add(item.Name);
+                     else
+@@ -59,7 +57,7 @@ internal class SetDerivedClass : IResolverPipeline
+                         superClass = referenceItem.Definition ?? superClass;
+                     }
+ 
+-                    ref var derivedClasses = ref CollectionsMarshal.GetValueRefOrAddDefault(_derivedClassMapping, superClass, out var exists);
++                    ref var derivedClasses = ref CollectionsMarshal.GetValueRefOrAddDefault(derivedClassMapping, superClass, out var exists);
+                     if (exists)
+                         derivedClasses.Add(item.Name);
+                     else
+@@ -67,9 +65,11 @@ internal class SetDerivedClass : IResolverPipeline
+                 }
+             }
+         }
++
++        return derivedClassMapping;
+     }
+ 
+-    private void AppendDerivedClass(List<MetadataItem> items)
++    private static void AppendDerivedClass(List<MetadataItem> items, Dictionary<string, HashSet<string>> derivedClassMapping)
+     {
+         foreach (var item in items ?? Enumerable.Empty<MetadataItem>())
+         {
+@@ -77,7 +77,7 @@ internal class SetDerivedClass : IResolverPipeline
+             {
+                 case MemberType.Class:
+                 case MemberType.Interface:
+-                    if (_derivedClassMapping.TryGetValue(item.Name, out var derivedClasses))
++                    if (derivedClassMapping.TryGetValue(item.Name, out var derivedClasses))
+                     {
+                         item.DerivedClasses = [.. derivedClasses.Order()];
+                     }
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+index 185fb18..312a70a 100644
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -12,12 +12,13 @@ public class SetDerivedClassTest
+     [Fact]
+     public void ATypeImplementingAnInterfaceTwiceIsListedOnceAsDerived()
+     {
+-        MetadataModel Model() => new()
++        var model = new MetadataModel
+         {
+             Members =
+             [
+                 new() { Name = "N.IConverter`1", Type = MemberType.Interface },
+                 new() { Name = "N.IOther", Type = MemberType.Interface },
++                new() { Name = "N.E", Type = MemberType.Class, Implements = ["N.IConverter{System.String}"] },
+                 new() { Name = "N.D", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 new() { Name = "N.C", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}", "N.IConverter{System.String}", "N.IOther"] },
+             ],
+@@ -30,17 +31,33 @@ public class SetDerivedClassTest
+                 ["N.IConverter{System.String}"] = new() { Definition = "N.IConverter`1" },
+             },
+         };
+-        var pipeline = new SetDerivedClass();
++        new SetDerivedClass().Run(model, context);
++        model.Members[0].DerivedClasses.Should().Equal("N.C", "N.D", "N.E");
++        model.Members[1].DerivedClasses.Should().Equal("N.C");
++    }
++
++    [Fact]
++    public void ReusingResolverDoesNotRetainDerivedClassesFromPreviousRun()
++    {
++        var resolver = new SetDerivedClass();
++        var context = new ResolverContext { References = [] };
++        var first = CreateModel("N.C");
++        var second = CreateModel("N.D");
++
++        resolver.Run(first, context);
++        resolver.Run(second, context);
+ 
+-        var first = Model();
+-        pipeline.Run(first, context);
+-        var second = Model();
+-        pipeline.Run(second, context);
++        first.Members[0].DerivedClasses.Should().Equal("N.C");
++        second.Members[0].DerivedClasses.Should().Equal("N.D");
+ 
+-        first.Members[0].DerivedClasses.Should().Equal("N.C", "N.D");
+-        second.Members[0].DerivedClasses.Should().Equal("N.C", "N.D");
+-        first.Members[1].DerivedClasses.Should().Equal("N.C");
+-        second.Members[1].DerivedClasses.Should().Equal("N.C");
++        static MetadataModel CreateModel(string implementer) => new()
++        {
++            Members =
++            [
++                new() { Name = "N.I", Type = MemberType.Interface },
++                new() { Name = implementer, Type = MemberType.Class, Implements = ["N.I"] },
++            ],
++        };
+     }
+ 
+     [Fact]

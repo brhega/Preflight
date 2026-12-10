@@ -1,0 +1,219 @@
+diff --git a/src/Docfx.Common/Git/GitUtility.cs b/src/Docfx.Common/Git/GitUtility.cs
+index f44deb5..9ba93d1 100644
+--- a/src/Docfx.Common/Git/GitUtility.cs
++++ b/src/Docfx.Common/Git/GitUtility.cs
+@@ -18,6 +18,15 @@ public static partial class GitUtility
+     record Repo(string path, string url, string branch);
+ 
+     private static readonly ConcurrentDictionary<string, Repo?> s_cache = new();
++    // A build invoked from another Git process must read the repository for the document.
++    // These are the repository-local overrides listed by git rev-parse --local-env-vars.
++    private static readonly string[] s_gitLocalEnvironment =
++    [
++        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
++        "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
++        "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
++        "GIT_COMMON_DIR",
++    ];
+     private static readonly string[] s_headPrefixes = ["ref: refs/heads/", "ref: refs/remotes/", "ref: refs/tags/", "ref: "];
+ 
+     private static readonly string? s_branch =
+@@ -173,19 +182,23 @@ public static partial class GitUtility
+ 
+         static List<(string key, string value)>? ReadGitRemotes(string directory, string gitRoot)
+         {
++            var worktree = Path.GetFullPath(directory);
+             var start = new ProcessStartInfo("git")
+             {
+-                WorkingDirectory = Path.GetFullPath(directory),
++                WorkingDirectory = worktree,
+                 UseShellExecute = false,
+                 CreateNoWindow = true,
+                 RedirectStandardOutput = true,
+                 RedirectStandardError = true,
+                 ArgumentList =
+                 {
+-                    "--git-dir", Path.GetFullPath(gitRoot), "--work-tree", Path.GetFullPath(directory),
++                    "--git-dir", Path.GetFullPath(gitRoot), "--work-tree", worktree,
+                     "config", "--includes", "--show-scope", "--null", "--get-regexp", @"^remote\..+\.url$",
+                 }
+             };
++            foreach (var name in s_gitLocalEnvironment)
++                start.Environment.Remove(name);
++
+             try
+             {
+                 using var git = Process.Start(start)!;
+diff --git a/test/Docfx.Common.Tests/GitUtilityTest.cs b/test/Docfx.Common.Tests/GitUtilityTest.cs
+index a09b298..8055459 100644
+--- a/test/Docfx.Common.Tests/GitUtilityTest.cs
++++ b/test/Docfx.Common.Tests/GitUtilityTest.cs
+@@ -72,8 +72,8 @@ public class GitUtilityTest : TestBase
+     public void LinkedWorktreeReadsConfiguredRemotes(string extension, string sharedRemote, string repository, string worktreeUrl = "https://github.com/example/worktree")
+     {
+         var root = GetRandomFolder();
+-        Directory.CreateDirectory(Path.Combine(root, ".git", "objects"));
+-        Directory.CreateDirectory(Path.Combine(root, ".git", "refs"));
++        CreateDirectory(".git/objects", root);
++        CreateDirectory(".git/refs", root);
+         CreateFile(".git/HEAD", ["ref: refs/heads/main"], root);
+         CreateFile(".git/config", ["[core]", "repositoryformatversion = 1", "bare = false", "[extensions] # worktree settings", extension, $"[remote \"{sharedRemote}\"]",
+             "url = https://github.com/example/shared", $"[remote \"{sharedRemote}\"]", "url = https://github.com/example/second"], root);
+diff --git a/test/VerifyToolPackage.ps1 b/test/VerifyToolPackage.ps1
+index ed72628..ac8369f 100644
+--- a/test/VerifyToolPackage.ps1
++++ b/test/VerifyToolPackage.ps1
+@@ -40,7 +40,7 @@ function Read-ZipText($Entry) {
+     }
+ }
+ 
+-function Test-Tool([string] $Executable, [string] $Directory, [switch] $WithoutGit) {
++function Test-Tool([string] $Executable, [string] $Directory) {
+     New-Item -ItemType Directory -Path $Directory | Out-Null
+     $versionOutput = Invoke-Checked $Executable @('--version')
+     Assert-Condition (($versionOutput -join "`n").StartsWith($version)) 'The wrong tool version was executed.'
+@@ -61,51 +61,65 @@ function Test-Tool([string] $Executable, [string] $Directory, [switch] $WithoutG
+     [IO.File]::WriteAllText((Join-Path $Directory 'index.md'), "# Packaged templates`n`n**Shared assets work.**")
+     [IO.File]::WriteAllText((Join-Path $Directory 'toc.yml'), "- name: Home`n  href: index.md")
+     $configPath = Join-Path $Directory 'docfx.json'
+-    @{
++    $siteConfig = @{
+         build = @{
+             content = @(@{ files = @('index.md', 'toc.yml') })
+             template = @('default', 'modern')
+-            output = '_site'
+             globalMetadata = @{ _enableSearch = $true; pdf = $true }
+         }
+-    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath -Encoding utf8
++    }
+ 
+     # Build from a linked checkout so the edit link needs both the shared config and the worktree HEAD.
+     $gitDir = Join-Path $Directory '.git-data/worktrees/site'
+     New-Item -ItemType Directory -Path $gitDir, (Join-Path $Directory '.git-data/objects'), (Join-Path $Directory '.git-data/refs') -Force | Out-Null
+     Set-Content -LiteralPath (Join-Path $Directory '.git') -Value 'gitdir: .git-data/worktrees/site'
+-    if ($WithoutGit) {
+-        Set-Content -LiteralPath (Join-Path $Directory '.git-data/config') -Value '[remote "origin"]', 'url = https://github.com/example/site'
+-    }
+-    else {
+-        Set-Content -LiteralPath (Join-Path $Directory '.git-data/config') -Value '[core]', 'repositoryformatversion = 1', 'bare = false', '[extensions] # worktree settings', 'worktreeConfig = true', '[remote "upstream"]', 'url = https://github.com/example/upstream'
+-        Set-Content -LiteralPath (Join-Path $gitDir 'config.worktree') -Value '[remote "origin"]', 'url="https://github.com/example/site" # origin'
+-    }
++    $sharedConfig = Join-Path $Directory '.git-data/config'
++    Set-Content -LiteralPath (Join-Path $gitDir 'config.worktree') -Value '[remote "origin"]', 'url="https://github.com/example/site" # origin'
+     Set-Content -LiteralPath (Join-Path $Directory '.git-data/HEAD') -Value 'ref: refs/heads/main'
+     Set-Content -LiteralPath (Join-Path $gitDir 'commondir') -Value '../..'
+     Set-Content -LiteralPath (Join-Path $gitDir 'HEAD') -Value 'ref: refs/heads/feature/refs/heads/topic'
+ 
+-    $build = [Diagnostics.ProcessStartInfo]::new($Executable)
+-    $build.UseShellExecute = $false
+-    if ($WithoutGit) { $build.Environment['PATH'] = '' }
+-    foreach ($arg in @('build', $configPath, '--warningsAsErrors')) { $build.ArgumentList.Add($arg) }
+-    foreach ($name in @('DOCFX_SOURCE_BRANCH_NAME', 'DOCFX_SOURCE_REPOSITORY_URL', 'GITHUB_REF_NAME',
+-        'APPVEYOR_REPO_BRANCH', 'Git_Branch', 'CI_BUILD_REF_NAME', 'GIT_LOCAL_BRANCH', 'GIT_BRANCH', 'BUILD_SOURCEBRANCHNAME')) {
+-        [void] $build.Environment.Remove($name)
+-    }
+-    $process = [Diagnostics.Process]::Start($build)
+-    try {
+-        $process.WaitForExit()
+-        Assert-Condition ($process.ExitCode -eq 0) "Building the linked site failed with exit code $($process.ExitCode)."
+-    }
+-    finally {
+-        $process.Dispose()
++    $globalConfig = Join-Path $Directory 'global.gitconfig'
++    Set-Content -LiteralPath $globalConfig -Value '[remote "origin"]', 'url = https://github.com/example/unrelated'
++    foreach ($case in @(
++        @{ Output = '_site-worktree'; WorktreeConfig = 'true'; UseGit = $true; Remote = 'site' }
++        @{ Output = '_site-shared'; WorktreeConfig = 'false'; UseGit = $true; Remote = 'upstream' }
++        @{ Output = '_site'; WorktreeConfig = 'false'; UseGit = $false; Remote = 'upstream' }
++    )) {
++        $siteConfig.build.output = $case.Output
++        $siteConfig | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $configPath -Encoding utf8
++        Set-Content -LiteralPath $sharedConfig -Value '[core]', 'repositoryformatversion = 1', 'bare = false',
++            '[extensions] # worktree settings', "worktreeConfig = $($case.WorktreeConfig)", '[remote "upstream"]', 'url = https://github.com/example/upstream'
++
++        $build = [Diagnostics.ProcessStartInfo]::new($Executable)
++        $build.UseShellExecute = $false
++        if (!$case.UseGit) { $build.Environment['PATH'] = '' }
++        $trace = Join-Path $Directory "$($case.Output).git-trace"
++        $build.Environment['GIT_TRACE2_EVENT'] = $trace
++        $build.Environment['GIT_CONFIG_GLOBAL'] = $globalConfig
++        $build.Environment['GIT_CONFIG'] = $sharedConfig
++        foreach ($arg in @('build', $configPath, '--warningsAsErrors')) { $build.ArgumentList.Add($arg) }
++        foreach ($name in @('DOCFX_SOURCE_BRANCH_NAME', 'DOCFX_SOURCE_REPOSITORY_URL', 'GITHUB_REF_NAME',
++            'APPVEYOR_REPO_BRANCH', 'Git_Branch', 'CI_BUILD_REF_NAME', 'GIT_LOCAL_BRANCH', 'GIT_BRANCH', 'BUILD_SOURCEBRANCHNAME')) {
++            [void] $build.Environment.Remove($name)
++        }
++        $process = [Diagnostics.Process]::Start($build)
++        try {
++            $process.WaitForExit()
++            Assert-Condition ($process.ExitCode -eq 0) "Building the linked site failed with exit code $($process.ExitCode)."
++        }
++        finally {
++            $process.Dispose()
++        }
++
++        Assert-Condition ((Test-Path -LiteralPath $trace) -eq $case.UseGit) "Unexpected Git execution for $($case.Output)."
++        $html = Get-Content -LiteralPath (Join-Path $Directory "$($case.Output)/index.html") -Raw
++        $links = [regex]::Matches($html, '<a\b[^>]*\sclass="[^"]*\bedit-link\b[^"]*"[^>]*>')
++        Assert-Condition ($links.Count -eq 1) 'The generated site must have one Edit this page link.'
++        $href = [regex]::Match($links[0].Value, '\shref="([^"]*)"').Groups[1].Value
++        $expected = "https://github.com/example/$($case.Remote)/blob/feature/refs/heads/topic/index.md/#L1"
++        Assert-Condition ($href -ceq $expected) "Unexpected edit link for $($case.Output): $href"
+     }
+-    $html = Get-Content -LiteralPath (Join-Path $Directory '_site/index.html') -Raw
+-    $links = [regex]::Matches($html, '<a\b[^>]*\sclass="[^"]*\bedit-link\b[^"]*"[^>]*>')
+-    Assert-Condition ($links.Count -eq 1) 'The generated site must have one Edit this page link.'
+-    $href = [regex]::Match($links[0].Value, '\shref="([^"]*)"').Groups[1].Value
+-    Assert-Condition ($href -ceq 'https://github.com/example/site/blob/feature/refs/heads/topic/index.md/#L1') 'The edit link lost the worktree repository, branch or source path.'
+     Assert-Condition ($html.Contains('<strong>Shared assets work.</strong>')) 'The generated HTML lost its Markdown content.'
+     Assert-Condition (Test-Path -LiteralPath (Join-Path $Directory '_site/public/docfx.min.js')) 'The generated site lost its JavaScript assets.'
+     Invoke-Checked $Executable @('pdf', $configPath, '--warningsAsErrors')
+@@ -208,7 +222,7 @@ try {
+         Assert-Condition ($runtimeConfig.runtimeOptions.configProperties['Docfx.DotnetToolMode'] -ne $true) 'Tool packaging mode leaked into the normal publish output.'
+         Assert-Condition (Test-Path -LiteralPath (Join-Path $PublishDirectory 'templates/modern/public/docfx.min.js')) 'Normal publish output lost its local templates.'
+         $executable = Join-Path $PublishDirectory $(if ($IsWindows) { 'docfx.exe' } else { 'docfx' })
+-        Test-Tool $executable (Join-Path $temp 'site-publish') -WithoutGit
++        Test-Tool $executable (Join-Path $temp 'site-publish')
+     }
+     Write-Host "Verified shared templates, installed tools ($($Frameworks -join ', ')), and supplied publish output."
+ }
+diff --git a/test/docfx.Tests/RtlLanguageTest.cs b/test/docfx.Tests/RtlLanguageTest.cs
+index b1aa5ba..12aa67f 100644
+--- a/test/docfx.Tests/RtlLanguageTest.cs
++++ b/test/docfx.Tests/RtlLanguageTest.cs
+@@ -430,9 +430,10 @@ public class RtlLanguageTest : TestBase
+ 
+                 // Publishing new content changes the ETag even when the cache format matches.
+                 hit["keywords"] = "publishedword";
+-                WriteIndex(indexedAt.AddSeconds(2));
++                var publishedAt = indexedAt.AddSeconds(2);
++                WriteIndex(publishedAt);
+                 Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", "publishedword"));
+-                await AssertSavedIndexAsync();
++                await AssertSavedIndexAsync("publishedword", publishedAt);
+ 
+                 // Loading the language packs raised no error
+                 Assert.DoesNotContain(console, message => message.Contains("Cannot load the search language"));
+@@ -444,16 +445,20 @@ public class RtlLanguageTest : TestBase
+                     hit["keywords"] = keyword;
+                     WriteIndex(indexedAt);
+                     Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", keyword));
+-                    await AssertSavedIndexAsync();
++                    await AssertSavedIndexAsync(keyword, indexedAt);
+                 }
+ 
+-                async Task AssertSavedIndexAsync()
++                async Task AssertSavedIndexAsync(string keyword, DateTime timestamp)
+                 {
+                     var saved = await InspectCacheAsync(page);
+                     var etag = await page.EvaluateAsync<string>("async () => (await fetch('index.json')).headers.get('etag')");
+                     Assert.Equal(etag, saved.GetProperty("etag").GetString());
+                     Assert.Equal(currentVersion, saved.GetProperty("indexVersion").GetInt32());
+                     Assert.True(Version.TryParse(saved.GetProperty("version").GetString(), out _), "The saved index retains Lunr's serialized version.");
++
++                    hit["keywords"] = "";
++                    WriteIndex(timestamp);
++                    Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", keyword));
+                 }
+ 
+                 void WriteIndex(DateTime timestamp)

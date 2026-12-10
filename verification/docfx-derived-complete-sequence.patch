@@ -1,0 +1,61 @@
+diff --git a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+--- a/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
++++ b/test/Docfx.Dotnet.Tests/SetDerivedClassTest.cs
+@@ -16,16 +16,19 @@
+     [InlineData(MemberType.Interface)]
+     public void ATypeImplementingAnInterfaceTwiceIsListedOnceAsDerived(MemberType implementerType)
+     {
++        string[] interfaces = ["N.IConverter{System.Int32}", "N.iconverter`1", "N.IConverter{System.String}", "N.ITrailing"];
++        var implementingType = new MetadataItem { Name = "N.C", Type = implementerType, Implements = [.. interfaces] };
+         var model = new MetadataModel
+         {
+             Members =
+             [
+                 new() { Name = "N.IConverter`1", Type = MemberType.Interface },
+                 new() { Name = "N.iconverter`1", Type = MemberType.Interface },
++                new() { Name = "N.ITrailing", Type = MemberType.Interface },
+                 new() { Name = "N.c", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+                 new() { Name = "N.E", Type = MemberType.Class, Implements = ["N.IConverter{System.String}"] },
+                 new() { Name = "N.D", Type = MemberType.Class, Implements = ["N.IConverter{System.Int32}"] },
+-                new() { Name = "N.C", Type = implementerType, Implements = ["N.IConverter{System.Int32}", "N.iconverter`1", "N.IConverter{System.String}"] },
++                implementingType,
+                 new() { Name = "N.C\u034F", Type = implementerType, Implements = ["N.IConverter{System.Int32}"] },
+             ],
+         };
+@@ -35,6 +38,7 @@
+             {
+                 ["N.IConverter{System.Int32}"] = new() { Definition = "N.IConverter`1" },
+                 ["N.IConverter{System.String}"] = new() { Definition = "N.IConverter`1" },
++                ["N.ITrailing"] = new(),
+             },
+         };
+         new SetDerivedClass().Run(model, context);
+@@ -46,6 +50,8 @@
+         implementers.Should().ContainSingle(name => name == "N.C\u034F");
+         implementers.Where(name => name != "N.C\u034F").Should().Equal(expected);
+         model.Members[1].DerivedClasses.Should().Equal("N.C");
++        model.Members[2].DerivedClasses.Should().Equal("N.C");
++        implementingType.Implements.Should().Equal(interfaces);
+     }
+ 
+     [Fact]
+@@ -158,6 +164,7 @@
+                 new() { Name = "N.Z", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.a", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.String}"] },
+                 new() { Name = "N.A", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
++                new() { Name = "N.A\u034F", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.Å", Type = MemberType.Class, Inheritance = ["System.Object", "N.B{System.Int32}"] },
+                 new() { Name = "N.Other", Type = MemberType.Class, Inheritance = ["System.Object", "N.b{System.Int32}"] },
+             ],
+@@ -187,7 +194,10 @@
+             CultureInfo.CurrentCulture = previousCulture;
+         }
+ 
+-        model.Members[0].DerivedClasses.Should().Equal("N.a", "N.A", "N.Z", "N.Å");
++        var subclasses = model.Members[0].DerivedClasses;
++        subclasses.Should().ContainSingle(name => name == "N.A\u034F");
++        subclasses.Select(name => name == "N.A\u034F" ? "N.A" : name).Should()
++            .Equal("N.a", "N.A", "N.A", "N.Z", "N.Å");
+         model.Members[1].DerivedClasses.Should().Equal("N.Other");
+     }
+ }

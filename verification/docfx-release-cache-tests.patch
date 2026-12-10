@@ -1,0 +1,232 @@
+diff --git a/test/docfx.Tests/BrowserTestServer.cs b/test/docfx.Tests/BrowserTestServer.cs
+index 5fc3906..ec1e2bc 100644
+--- a/test/docfx.Tests/BrowserTestServer.cs
++++ b/test/docfx.Tests/BrowserTestServer.cs
+@@ -14,16 +14,16 @@ namespace Docfx.Tests;
+ /// </summary>
+ internal static class BrowserTestServer
+ {
+-    public static async Task RunInBrowserAsync((string path, string root)[] mounts, Func<IPage, string, Task> verify)
++    public static async Task RunInBrowserAsync((string path, string root)[] mounts, Func<IPage, string, Task> verify, params string[] etagPaths)
+     {
+-        using var server = CreateServer(mounts, "127.0.0.1", out var baseUrl);
++        using var server = CreateServer(mounts, "127.0.0.1", out var baseUrl, etagPaths: etagPaths);
+         using var playwright = await Playwright.CreateAsync();
+         await using var browser = await playwright.Chromium.LaunchAsync();
+         var page = await browser.NewPageAsync();
+         await verify(page, baseUrl);
+     }
+ 
+-    public static HttpListener CreateServer((string path, string root)[] mounts, string host, out string baseUrl, bool cors = true)
++    public static HttpListener CreateServer((string path, string root)[] mounts, string host, out string baseUrl, bool cors = true, params string[] etagPaths)
+     {
+         // Reserve an ephemeral port, then release it for HttpListener
+         int port;
+@@ -60,7 +60,7 @@ internal static class BrowserTestServer
+ 
+                 try
+                 {
+-                    HandleRequest(context, mounts, cors);
++                    HandleRequest(context, mounts, cors, etagPaths);
+                 }
+                 catch
+                 {
+@@ -79,7 +79,7 @@ internal static class BrowserTestServer
+         return server;
+     }
+ 
+-    private static void HandleRequest(HttpListenerContext context, (string path, string root)[] mounts, bool cors)
++    private static void HandleRequest(HttpListenerContext context, (string path, string root)[] mounts, bool cors, string[] etagPaths)
+     {
+         var absolutePath = context.Request.Url.AbsolutePath;
+         var (path, root) = mounts.First(m => absolutePath.StartsWith(m.path, StringComparison.Ordinal));
+@@ -104,6 +104,11 @@ internal static class BrowserTestServer
+             {
+                 context.Response.AddHeader("Access-Control-Allow-Origin", "*");
+             }
++            if (etagPaths.Contains(absolutePath, StringComparer.Ordinal))
++            {
++                context.Response.Headers["ETag"] = $"\"{absolutePath}:{File.GetLastWriteTimeUtc(file).Ticks}\"";
++                context.Response.Headers["Cache-Control"] = "no-store";
++            }
+             context.Response.ContentType = Path.GetExtension(file) switch
+             {
+                 ".html" => "text/html",
+diff --git a/test/docfx.Tests/RtlLanguageTest.cs b/test/docfx.Tests/RtlLanguageTest.cs
+index 5b3ebea..c1c9305 100644
+--- a/test/docfx.Tests/RtlLanguageTest.cs
++++ b/test/docfx.Tests/RtlLanguageTest.cs
+@@ -3,6 +3,9 @@
+ 
+ #nullable enable
+ 
++using System.Text.Json;
++using System.Text.Json.Nodes;
++using Docfx.Common;
+ using Docfx.Tests.Common;
+ 
+ using Microsoft.Playwright;
+@@ -355,11 +358,10 @@ public class RtlLanguageTest : TestBase
+             - name: ספרים
+               href: he.md
+             """, directory);
+-        CreateFile("fa.md", "---\nuid: fa\n---\n\n# شروع به کار\n\nبرای نصب docfx دستور زیر را اجرا کنید. برنامه‌نویسی، Console.WriteLine", directory);
+         CreateFile("ar.md", "---\nuid: ar\n---\n\n# الكتاب\n\nالكتاب المدرسي", directory);
+         CreateFile("he.md", "---\nuid: he\n---\n\n# ספרים\n\nהספר והספרים בספרייה", directory);
+ 
+-        // The sites differ in the lunr languages of their main.js only
++        // The multi-language site has one unique search term.
+         (string name, string? template, string? languages)[] sites =
+         [
+             ("default", null, null),
+@@ -369,6 +371,8 @@ public class RtlLanguageTest : TestBase
+         ];
+         foreach (var (name, template, languages) in sites)
+         {
++            var keyword = name == "all" ? " allsiteword" : "";
++            CreateFile("fa.md", "---\nuid: fa\n---\n\n# شروع به کار\n\nبرای نصب docfx دستور زیر را اجرا کنید. برنامه‌نویسی، Console.WriteLine" + keyword, directory);
+             CreateFile($"docfx-{name}.json", Config($"_site-{name}", $$"""[ "default", "modern"{{(template is null ? "" : $", \"{template}\"")}} ]""", """{ "_enableSearch": true }"""), directory);
+             if (template is not null)
+             {
+@@ -384,20 +388,6 @@ public class RtlLanguageTest : TestBase
+                 var console = new List<string>();
+                 page.Console += (_, message) => console.Add(message.Text);
+ 
+-                // Serve an ETag so repeated navigation exercises the persisted search index.
+-                await page.RouteAsync("**/index.json", async route =>
+-                {
+-                    var response = await route.FetchAsync();
+-                    await route.FulfillAsync(new()
+-                    {
+-                        Response = response,
+-                        Headers = new Dictionary<string, string>(response.Headers)
+-                        {
+-                            ["ETag"] = $"\"{new Uri(route.Request.Url).AbsolutePath}\"",
+-                        },
+-                    });
+-                });
+-
+                 // Without lunr languages, lunr's trimmer used to trim Persian words to nothing
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "شروع"));
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "نصب"));
+@@ -409,6 +399,9 @@ public class RtlLanguageTest : TestBase
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "شروع "));
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "docfx"));
+ 
++                UpdateSearchHit(Path.Combine(directory, "_site-default", "index.json"), "fa.html");
++                Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/default/", "Console.WriteLine"));
++
+                 // An unsupported language is reported and doesn't disable search
+                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/fa-lang/", "شروع"));
+                 Assert.Contains(console, message => message.Contains("Search does not support the language \"fa\""));
+@@ -420,12 +413,108 @@ public class RtlLanguageTest : TestBase
+                 // The Arabic pack keeps working once the Hebrew pack is loaded too
+                 Assert.Equal(new[] { "الكتاب" }, await SearchAsync(page, baseUrl, "/all/", "كتاب"));
+                 Assert.Equal(new[] { "ספרים" }, await SearchAsync(page, baseUrl, "/all/", "ספרים"));
+-                Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/all/", "docfx"));
++                Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/all/", "allsiteword"));
++
++                // A fresh worker must restore the Arabic stemmer and the saved index for the same ETag.
++                var indexPath = Path.Combine(directory, "_site-ar", "index.json");
++                var (index, hit, indexedAt) = UpdateSearchHit(indexPath, "ar.html");
++                Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", "كتاب"));
++                Assert.DoesNotContain(console, message => message.Contains("Version mismatch when loading serialised index"));
++
++                var original = await InspectCacheAsync(page);
++                var currentVersion = original.GetProperty("indexVersion").GetInt32();
++                await AssertVersionRebuildAsync(offset: -1, "olderword");
++                await AssertVersionRebuildAsync(offset: 1, "rollbackword");
++                await AssertVersionRebuildAsync(offset: null, "upgradeword");
++
++                // Publishing new content changes the ETag even when the cache format matches.
++                await AssertRebuildAsync("publishedword", indexedAt.AddSeconds(2));
+ 
+                 // Loading the language packs raised no error
+                 Assert.DoesNotContain(console, message => message.Contains("Cannot load the search language"));
+                 Assert.DoesNotContain(console, message => message.Contains("TypeError"));
+-            });
++
++                async Task AssertVersionRebuildAsync(int? offset, string keyword)
++                {
++                    await InspectCacheAsync(page, offset);
++                    await AssertRebuildAsync(keyword, indexedAt);
++                }
++
++                async Task AssertRebuildAsync(string keyword, DateTime timestamp)
++                {
++                    hit["keywords"] = keyword;
++                    WriteIndex(indexPath, index, timestamp);
++                    Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", keyword));
++
++                    var saved = await InspectCacheAsync(page);
++                    var etag = await page.EvaluateAsync<string>("async () => (await fetch('index.json')).headers.get('etag')");
++                    Assert.Equal(etag, saved.GetProperty("etag").GetString());
++                    Assert.Equal(currentVersion, saved.GetProperty("indexVersion").GetInt32());
++                    Assert.True(Version.TryParse(saved.GetProperty("version").GetString(), out _), "The saved index retains Lunr's serialized version.");
++
++                    hit["keywords"] = "";
++                    WriteIndex(indexPath, index, timestamp);
++                    Assert.Equal(new[] { "Updated title" }, await SearchAsync(page, baseUrl, "/ar/", keyword));
++                }
++
++            }, "/ar/index.json", "/default/index.json");
++    }
++
++    private static (JsonNode Index, JsonNode Hit, DateTime Timestamp) UpdateSearchHit(string path, string document)
++    {
++        var timestamp = File.GetLastWriteTimeUtc(path);
++        var index = JsonUtility.Deserialize<JsonNode>(path)!;
++        var hit = index[document]!;
++        hit["title"] = "Updated title";
++        hit["summary"] = "";
++        hit["keywords"] = "";
++        WriteIndex(path, index, timestamp);
++        return (index, hit, timestamp);
++    }
++
++    private static void WriteIndex(string path, JsonNode index, DateTime timestamp)
++    {
++        JsonUtility.Serialize(path, index);
++        File.SetLastWriteTimeUtc(path, timestamp);
++    }
++
++    private static Task<JsonElement> InspectCacheAsync(IPage page, int? offset = 0)
++    {
++        return page.EvaluateAsync<JsonElement>("""
++            async offset => {
++              const open = indexedDB.open('docfx')
++              const db = await new Promise((resolve, reject) => {
++                open.onsuccess = () => resolve(open.result)
++                open.onerror = () => reject(open.error)
++              })
++              try {
++                const transaction = db.transaction('lunr', offset === 0 ? 'readonly' : 'readwrite')
++                const store = transaction.objectStore('lunr')
++                const lookup = store.get('index')
++                const index = JSON.parse(await new Promise((resolve, reject) => {
++                  lookup.onsuccess = () => resolve(lookup.result)
++                  lookup.onerror = () => reject(lookup.error)
++                }))
++                const metadata = { etag: index.etag, version: index.version, indexVersion: index.indexVersion }
++                if (offset === 0) return metadata
++                if (offset === null) {
++                  // Previous releases stored the DocFX format in Lunr's version field.
++                  index.version = index.indexVersion
++                  delete index.indexVersion
++                } else {
++                  index.indexVersion += offset
++                }
++                store.put(JSON.stringify(index), 'index')
++                await new Promise((resolve, reject) => {
++                  transaction.oncomplete = resolve
++                  transaction.onabort = () => reject(transaction.error)
++                })
++                return metadata
++              } finally {
++                db.close()
++              }
++            }
++            """, offset);
+     }
+ 
+     private static string Config(string dest, string templates, string globalMetadata)

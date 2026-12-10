@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Preflight.Core.Access.Pipeline.Interface/Preflight.Core.Access.Pipeline.Interface.csproj" />
+    <ProjectReference Include="../Preflight.Core.Access.Source.Interface/Preflight.Core.Access.Source.Interface.csproj" />
+    <ProjectReference Include="../Preflight.Core.Access.Run.Interface/Preflight.Core.Access.Run.Interface.csproj" />
+  </ItemGroup>
+</Project>

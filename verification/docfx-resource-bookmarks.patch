@@ -1,0 +1,154 @@
+diff --git a/src/Docfx.Build/MarkupResultUtility.cs b/src/Docfx.Build/MarkupResultUtility.cs
+index 857bde9..3a68770 100644
+--- a/src/Docfx.Build/MarkupResultUtility.cs
++++ b/src/Docfx.Build/MarkupResultUtility.cs
+@@ -7,6 +7,7 @@ using System.Web;
+ using Docfx.Common;
+ using Docfx.Plugins;
+ using HtmlAgilityPack;
++using Markdig.Helpers;
+ 
+ namespace Docfx.Build.Engine;
+ 
+@@ -14,6 +15,9 @@ public static class MarkupUtility
+ {
+     private static readonly char[] UriFragmentOrQueryString = ['#', '?'];
+ 
++    internal static string DecodeHtmlAttribute(string value) =>
++        value is null ? null : HtmlHelper.Unescape(value, removeBackSlash: false);
++
+     public static MarkupResult Parse(MarkupResult markupResult, FileAndType ft, ImmutableDictionary<string, FileAndType> sourceFiles)
+     {
+         return Parse(markupResult, ft.File, sourceFiles);
+@@ -81,7 +85,7 @@ public static class MarkupUtility
+         {
+             string anchor = null;
+             var link = pair.Attr;
+-            string linkFile = HttpUtility.HtmlDecode(link.Value);
++            string linkFile = DecodeHtmlAttribute(link.Value);
+             var index = linkFile.IndexOfAny(UriFragmentOrQueryString);
+             if (index != -1)
+             {
+diff --git a/src/Docfx.Build/PostProcessors/ValidateBookmark.cs b/src/Docfx.Build/PostProcessors/ValidateBookmark.cs
+index d3e4d46..78bc642 100644
+--- a/src/Docfx.Build/PostProcessors/ValidateBookmark.cs
++++ b/src/Docfx.Build/PostProcessors/ValidateBookmark.cs
+@@ -34,7 +34,7 @@ sealed class ValidateBookmark : HtmlDocumentHandler
+             (from node in GetNodesWithAttribute(document, "href")
+              let nocheck = node.GetAttributeValue("nocheck", null)
+              where !"bookmark".Equals(nocheck, StringComparison.OrdinalIgnoreCase)
+-             let link = node.GetAttributeValue("href", null)
++             let link = MarkupUtility.DecodeHtmlAttribute(node.GetAttributeValue("href", null))
+              let bookmark = UriUtility.GetFragment(link).TrimStart('#')
+              let decodedLink = RelativePath.TryParse(HttpUtility.UrlDecode(UriUtility.GetPath(link)))
+              where !string.IsNullOrEmpty(bookmark) && !WhiteList.Contains(bookmark)
+@@ -101,7 +101,7 @@ sealed class ValidateBookmark : HtmlDocumentHandler
+     {
+         var nodes = GetNodesWithAttribute(html, attribute);
+ 
+-        return nodes.Select(n => n.GetAttributeValue(attribute, null));
++        return nodes.Select(n => MarkupUtility.DecodeHtmlAttribute(n.GetAttributeValue(attribute, null)));
+     }
+ 
+     private static IEnumerable<HtmlNode> GetNodesWithAttribute(HtmlDocument html, string attribute)
+diff --git a/src/Docfx.Build/TemplateProcessors/TemplateModelTransformer.cs b/src/Docfx.Build/TemplateProcessors/TemplateModelTransformer.cs
+index 1b46aa2..f50e077 100644
+--- a/src/Docfx.Build/TemplateProcessors/TemplateModelTransformer.cs
++++ b/src/Docfx.Build/TemplateProcessors/TemplateModelTransformer.cs
+@@ -381,9 +381,9 @@ public class TemplateModelTransformer
+ 
+     private void UpdateHref(HtmlNode link, string attribute, IDocumentBuildContext context, string sourceFilePath, string destFilePath)
+     {
+-        var originalHref = HttpUtility.HtmlDecode(link.GetAttributeValue(attribute, null));
++        var originalHref = MarkupUtility.DecodeHtmlAttribute(link.GetAttributeValue(attribute, null));
+         var path = UriUtility.GetPath(originalHref);
+-        var anchorFromNode = HttpUtility.HtmlDecode(link.GetAttributeValue("anchor", null));
++        var anchorFromNode = MarkupUtility.DecodeHtmlAttribute(link.GetAttributeValue("anchor", null));
+         var segments = anchorFromNode ?? UriUtility.GetQueryStringAndFragment(originalHref);
+         link.Attributes.Remove("anchor");
+         if (RelativePath.TryParse(path) == null)
+diff --git a/test/Docfx.Build.Tests/DocumentBuilderTest.cs b/test/Docfx.Build.Tests/DocumentBuilderTest.cs
+index 5f2c410..3121976 100644
+--- a/test/Docfx.Build.Tests/DocumentBuilderTest.cs
++++ b/test/Docfx.Build.Tests/DocumentBuilderTest.cs
+@@ -732,6 +732,7 @@ exports.getOptions = function (){
+         var page = new HtmlAgilityPack.HtmlDocument();
+         page.Load(Path.Combine(_outputFolder, "article.html"));
+         var src = page.DocumentNode.SelectSingleNode("//img").GetAttributeValue("src", "");
++        Assert.EndsWith("?keep=1&amp;layer=red&amp;layer=blue#view", src);
+         var url = new Uri(WebUtility.HtmlDecode(src));
+         Assert.Equal($"https://cdn.example/assets/{resourceName}", Uri.UnescapeDataString(url.GetLeftPart(UriPartial.Path)));
+         Assert.Equal("?keep=1&layer=red&layer=blue", url.Query);
+@@ -743,6 +744,27 @@ exports.getOptions = function (){
+         public string GenerateHref(IFileLinkInfo link) => $"https://cdn.example/{link.Href}?keep=1&layer=old";
+     }
+ 
++    [Fact]
++    public void BuildPreservesHtmlCharacterReferencesInLinks()
++    {
++        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
++        var article = CreateFile("article.md", """
++            <h2 id="part:one">Chapter</h2>
++            <a href="#part&colon;one">Chapter link</a>
++            <a href="target.md?name=O'Reilly">Author</a>
++            """, _inputFolder);
++        var target = CreateFile("target.md", "# Target", _inputFolder);
++        var files = new FileCollection(Directory.GetCurrentDirectory());
++        files.Add(DocumentType.Article, [article, target], _inputFolder, ".");
++
++        BuildDocument(files, [], templateFolder: _templateFolder);
++
++        var page = new HtmlAgilityPack.HtmlDocument();
++        page.Load(Path.Combine(_outputFolder, "article.html"));
++        var links = page.DocumentNode.SelectNodes("//a").Select(a => WebUtility.HtmlDecode(a.GetAttributeValue("href", "")));
++        Assert.Equal(["#part:one", "target.html?name=O'Reilly"], links);
++    }
++
+     [Fact]
+     public void TestBuildWithInvalidPathWithTokenAndMapping()
+     {
+diff --git a/test/Docfx.Build.Tests/TextDirectionTest.cs b/test/Docfx.Build.Tests/TextDirectionTest.cs
+index 8ac140e..b93c1aa 100644
+--- a/test/Docfx.Build.Tests/TextDirectionTest.cs
++++ b/test/Docfx.Build.Tests/TextDirectionTest.cs
+@@ -10,6 +10,7 @@ using static Docfx.Build.Engine.TextDirection;
+ 
+ namespace Docfx.Build.Engine.Tests;
+ 
++[Collection("docfx STA")]
+ public class TextDirectionTest
+ {
+     [Theory]
+diff --git a/test/Docfx.Build.Tests/ValidateBookmarkTest.cs b/test/Docfx.Build.Tests/ValidateBookmarkTest.cs
+index 72d155b..dbb67bc 100644
+--- a/test/Docfx.Build.Tests/ValidateBookmarkTest.cs
++++ b/test/Docfx.Build.Tests/ValidateBookmarkTest.cs
+@@ -142,6 +142,10 @@ public class ValidateBookmarkTest : TestBase
+ <p>Visit <a href="#qu%C3%A9bec">Québec</a>.</p>
+ <h2 id="québec">Québec</h2>
+ <p>The province or the city.</p>
++<h2 id="r&d">Research</h2><a href="#r&amp;d">Section</a>
++<a name="a&amp;b"></a><a href="#a%26b">Named anchor</a>
++<h2 id="part:one">Chapter</h2><a href="#part&colon;one">Chapter link</a>
++<a href="non_ascii.html?name=O&#39;Reilly">Author</a>
+ """);
+ 
+         Logger.RegisterListener(_listener);
+diff --git a/test/Docfx.Common.Tests/UriUtilityTest.cs b/test/Docfx.Common.Tests/UriUtilityTest.cs
+index 58ef488..c784434 100644
+--- a/test/Docfx.Common.Tests/UriUtilityTest.cs
++++ b/test/Docfx.Common.Tests/UriUtilityTest.cs
+@@ -26,6 +26,13 @@ public class UriUtilityTest
+         Assert.Equal(nonFragment, UriUtility.GetNonFragment(input));
+     }
+ 
++    [Fact]
++    public void MergeKeepsCommasWithinIndividualQueryValues()
++    {
++        var merged = UriUtility.MergeHref("?layer=old", "?layer=red%2Cgreen&layer=blue");
++        Assert.Equal(["red,green", "blue"], System.Web.HttpUtility.ParseQueryString(merged).GetValues("layer"));
++    }
++
+     [InlineData("#target", "#source", "#source")]
+     [InlineData("", "#source", "#source")]
+     [InlineData("#target", "", "#target")]
